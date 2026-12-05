@@ -1,5 +1,6 @@
 package com.aliddell.universalauth.vault
 
+import android.util.Log
 import com.aliddell.universalauth.MobileEntry
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -45,7 +46,10 @@ class VaultPlugin : Plugin() {
             pending = null
             result.onSuccess { list ->
                 call.resolve(JSObject().put("entries", JSArray().apply { list.forEach { put(entryJson(it)) } }))
-            }.onFailure { call.reject("Could not list vault entries. Retry with fresh approval.") }
+            }.onFailure {
+                Log.e("VaultPlugin", "listEntries failed", it)
+                call.reject("Could not list vault entries. Retry with fresh approval.")
+            }
         }
     }
 
@@ -56,7 +60,10 @@ class VaultPlugin : Plugin() {
         else if (begin(call)) controller.discoverFields(id) { result ->
             pending = null
             result.onSuccess { fields -> call.resolve(JSObject().put("fields", JSArray(fields.toTypedArray()))) }
-                .onFailure { call.reject("Could not read field names. Refresh the vault list and retry.") }
+                .onFailure {
+                    Log.e("VaultPlugin", "discoverFields failed", it)
+                    call.reject("Could not read field names. Refresh the vault list and retry.")
+                }
         }
     }
 
@@ -68,7 +75,10 @@ class VaultPlugin : Plugin() {
         else if (begin(call)) controller.copyField(id, field) { result ->
             pending = null
             result.onSuccess { call.resolve(JSObject()) }
-                .onFailure { call.reject("Copy not completed. Refresh the vault list and retry with fresh approval.") }
+                .onFailure {
+                    Log.e("VaultPlugin", "copyField failed", it)
+                    call.reject("Copy not completed. Refresh the vault list and retry with fresh approval.")
+                }
         }
     }
 
