@@ -95,7 +95,10 @@ class UniversalAuthMessagingService : FirebaseMessagingService() {
         }
         val launch = PendingIntent.getActivity(
             this, 0,
-            packageManager.getLaunchIntentForPackage(packageName),
+            packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                putExtra(MainActivity.EXTRA_APPROVE_REQUEST_ID, requestId)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = Notification.Builder(this, CHANNEL_ID)

@@ -56,10 +56,20 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.ActivityCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.firebase.messaging.FirebaseMessaging
 import java.util.Base64
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : FragmentActivity() {
+
+    companion object {
+        const val EXTRA_APPROVE_REQUEST_ID = "com.aliddell.universalauth.extra.APPROVE_REQUEST_ID"
+    }
 
     private val authViewModel: AuthViewModel by viewModels {
         AuthViewModel.Factory(DefaultAuthRepository(), PushInstallationStore(applicationContext))
@@ -68,6 +78,8 @@ class MainActivity : FragmentActivity() {
     private val keyManager = ApprovalKeyManager()
     private val vaultKeyManager = VaultKeyManager()
     private var pendingBiometricRequest: AuthRequest? = null
+    private var approvalFromNotification = false
+    private var autoApproveJob: Job? = null
     private val mobileVault by lazy { MobileVault(this) }
 
     // BiometricPrompt shares its callback per activity. Rebind it when an approval starts,
@@ -90,6 +102,8 @@ class MainActivity : FragmentActivity() {
                                             "Secure release failed: $error",
                                             Toast.LENGTH_LONG
                                         ).show()
+                                    } else if (approvalFromNotification) {
+                                        finish()
                                     }
                                 }
                             } else {
@@ -103,7 +117,7 @@ class MainActivity : FragmentActivity() {
                                     request.id,
                                     keyManager.deviceId(),
                                     sigBase64
-                                )
+                                ) { success -> if (success && approvalFromNotification) finish() }
                             }
                         } catch (e: Exception) {
                             Toast.makeText(
@@ -137,8 +151,78 @@ class MainActivity : FragmentActivity() {
                 }
             })
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleApprovalIntent(intent)
+    }
+
+    // A notification tap carries the broker request_id. The request list is
+    // refreshed and, as soon as the matching pending request is known, the
+    // biometric prompt is shown directly -- skipping the Approve button.
+    private fun handleApprovalIntent(intent: Intent) {
+        val requestId = intent.getStringExtra(EXTRA_APPROVE_REQUEST_ID) ?: return
+        intent.removeExtra(EXTRA_APPROVE_REQUEST_ID)
+        autoApprove(requestId)
+    }
+
+    private fun autoApprove(requestId: String) {
+        if (pendingBiometricRequest != null) return
+        approvalFromNotification = true
+        autoApproveJob?.cancel()
+        autoApproveJob = lifecycleScope.launch {
+            var request: AuthRequest? = null
+            var reachable = false
+            // The release payload is attached to the request moments after
+            // creation, so a fast notification tap can see the request before
+            // the attach lands. Retry briefly before giving up.
+            repeat(4) { attempt ->
+                if (attempt > 0) delay(750)
+                val requests = suspendCancellableCoroutine<List<AuthRequest>?> { cont ->
+                    authViewModel.refresh { list -> if (cont.isActive) cont.resume(list) }
+                }
+                if (requests == null) return@repeat
+                reachable = true
+                request = requests.find { it.id == requestId }
+                if (request != null &&
+                    (request!!.kind != "credential_release" || request!!.releaseRequest != null)
+                ) {
+                    finishAutoApprove(request, reachable)
+                    return@launch
+                }
+            }
+            finishAutoApprove(request, reachable)
+        }
+    }
+
+    private suspend fun finishAutoApprove(request: AuthRequest?, reachable: Boolean) {
+        when {
+            !reachable -> Toast.makeText(
+                this@MainActivity,
+                "Cannot reach the broker to load the request.",
+                Toast.LENGTH_LONG
+            ).show()
+            request == null -> Toast.makeText(
+                this@MainActivity,
+                "That request is no longer pending.",
+                Toast.LENGTH_LONG
+            ).show()
+            else -> {
+                // Device registration completes asynchronously; wait for it
+                // before prompting so the approval key is definitely trusted.
+                authViewModel.uiState.collect { state ->
+                    if (state.deviceRegistered) {
+                        autoApproveJob?.cancel()
+                        onApprove(request)
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleApprovalIntent(intent)
 
         try {
             val needed = mutableListOf<String>()

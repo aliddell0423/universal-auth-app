@@ -46,7 +46,7 @@ class AuthViewModel(
         }
     }
 
-    fun refresh() {
+    fun refresh(onDone: (List<AuthRequest>?) -> Unit = {}) {
         _uiState.value = _uiState.value.copy(loading = true, error = null)
         viewModelScope.launch {
             val health = repository.checkHealth()
@@ -56,15 +56,18 @@ class AuthViewModel(
                     status = "unreachable",
                     error = health.exceptionOrNull()?.message
                 )
+                onDone(null)
                 return@launch
             }
             val result = repository.getPendingRequests()
+            val requests = result.getOrDefault(emptyList())
             _uiState.value = _uiState.value.copy(
                 loading = false,
                 status = "connected",
-                requests = result.getOrDefault(emptyList()),
+                requests = requests,
                 error = result.exceptionOrNull()?.message
             )
+            if (result.isSuccess) onDone(requests) else onDone(null)
         }
     }
 
@@ -148,17 +151,19 @@ class AuthViewModel(
         }
     }
 
-    fun submitSignedApproval(id: String, deviceId: String, signature: String) {
+    fun submitSignedApproval(id: String, deviceId: String, signature: String, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(loading = true, error = null)
             val result = repository.submitSignedApproval(id, deviceId, signature)
             if (result.isSuccess) {
                 refresh()
+                onDone(true)
             } else {
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     error = result.exceptionOrNull()?.message
                 )
+                onDone(false)
             }
         }
     }

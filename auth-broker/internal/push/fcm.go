@@ -84,7 +84,7 @@ func NewFCMSenderFromFile(path string) (*FCMSender, error) {
 	}, nil
 }
 
-// SendCredentialRequest sends a high-priority data+notification message. The
+// SendCredentialRequest sends a high-priority data-only message. The
 // payload carries only the request ID; the device fetches the real request
 // from the broker.
 func (s *FCMSender) SendCredentialRequest(ctx context.Context, installationID, requestID string) error {
@@ -99,12 +99,12 @@ func (s *FCMSender) SendCredentialRequest(ctx context.Context, installationID, r
 				KeyType:      TypeCredentialRequest,
 				KeyRequestID: requestID,
 			},
+			// Data-only so the app's messaging service always handles the
+			// message and posts a notification carrying the request ID. A
+			// notification payload would be displayed by the system tray while
+			// backgrounded and launch the app without it.
 			"android": map[string]any{
 				"priority": "HIGH",
-				"notification": map[string]string{
-					"title": "Universal Auth",
-					"body":  "A request is waiting for your approval",
-				},
 			},
 		},
 	}
