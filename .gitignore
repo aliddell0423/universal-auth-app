@@ -51,4 +51,12 @@ out/
 key.properties
 google-services.json
 *.credentials.properties
+node_modules/
+vault-ui/dist/
+vault-ui/playwright-report/
+vault-ui/test-results/
+desktop-agent/ua-vault-ui
+auth_client/app/src/main/assets/public/
+auth_client/app/src/main/assets/capacitor.config.json
+auth_client/app/src/main/assets/capacitor.plugins.json
 

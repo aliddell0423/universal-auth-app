@@ -1,0 +1,11 @@
+{
+  "appId": "com.aliddell.universalauth",
+  "appName": "Universal Auth",
+  "webDir": "dist",
+  "android": {
+    "path": "../auth_client",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": { "hostname": "localhost", "androidScheme": "https" }
+}

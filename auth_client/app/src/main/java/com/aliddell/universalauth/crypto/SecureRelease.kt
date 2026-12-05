@@ -179,6 +179,60 @@ object SecureRelease {
         }
     }
 
+    private const val MAX_PLAINTEXT_BYTES = 1024 * 1024
+    private const val MAX_FIELD_COUNT = 64
+    private const val MAX_FIELD_NAME = 128
+    private const val MAX_FIELD_VALUE = 64 * 1024
+
+    internal fun unlockFields(pkg: Package, vaultKeyAgreement: () -> KeyAgreement): Map<String, String> {
+        val dek = unwrapDek(pkg, vaultKeyAgreement)
+        return try {
+            decryptFields(pkg, dek)
+        } finally {
+            dek.fill(0)
+        }
+    }
+
+    fun decryptFields(pkg: Package, dek: ByteArray): Map<String, String> {
+        val plaintext = aesGcmDecrypt(dek, pkg.ciphertext, pkg.cipherNonce, credentialAAD(pkg))
+        return try {
+            parseFields(plaintext, pkg.cryptoVersion)
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    @Serializable
+    private data class MapFieldPayload(val fields: Map<String, String>)
+
+    internal fun parseFields(plaintext: ByteArray, version: Int): Map<String, String> {
+        if (plaintext.size > MAX_PLAINTEXT_BYTES) {
+            throw SecurityException("Credential plaintext too large")
+        }
+        val fields: Map<String, String> = try {
+            val json = plaintext.decodeToString(throwOnInvalidSequence = true)
+            when (version) {
+                2 -> Json.decodeFromString<PlaintextCredential>(json).let {
+                    mapOf("username" to it.username, "password" to it.password)
+                }
+                3 -> Json.decodeFromString<MapFieldPayload>(json).fields
+                else -> throw SecurityException("Unsupported credential crypto version")
+            }
+        } catch (_: SerializationException) {
+            throw SecurityException("Invalid credential JSON")
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            throw SecurityException("Invalid credential encoding")
+        }
+        if (fields.size > MAX_FIELD_COUNT || fields.any { (name, value) ->
+            name.isEmpty() || name.length > MAX_FIELD_NAME ||
+                name.any { it == '\r' || it == '\n' || it.code < 0x20 } ||
+                value.length > MAX_FIELD_VALUE
+        }) {
+            throw SecurityException("Invalid credential fields")
+        }
+        return fields
+    }
+
     private fun unwrapDek(
         pkg: Package,
         vaultKeyAgreement: () -> KeyAgreement,

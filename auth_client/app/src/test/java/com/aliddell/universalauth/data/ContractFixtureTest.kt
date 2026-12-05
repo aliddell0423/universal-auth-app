@@ -1,6 +1,6 @@
 package com.aliddell.universalauth.data
 
-import com.aliddell.universalauth.MobileLogin
+import com.aliddell.universalauth.MobileEntry
 import java.util.Base64
 import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertThrows
@@ -50,7 +50,7 @@ class ContractFixtureTest {
 
     @Test
     fun `mobile login package must match the selected metadata and local key`() {
-        val login = MobileLogin("0011", "https://example.com", "work")
+        val login = MobileEntry("0011", "login", "https://example.com", "work")
         fun binary(size: Int) = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(size))
         val common = """"credential_id":"0011","ciphertext":"${binary(16)}","cipher_nonce":"${binary(12)}",
             "wrapped_dek":"${binary(48)}","wrap_nonce":"${binary(12)}","wrap_ephemeral_public_key":"AA",

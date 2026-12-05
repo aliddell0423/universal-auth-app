@@ -4,6 +4,7 @@ package com.aliddell.universalauth
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.widget.Toast
@@ -198,9 +199,20 @@ class MainActivity : FragmentActivity() {
                     onRefresh = { authViewModel.refresh() },
                     onApprove = { request -> onApprove(request) },
                     onDeny = { request -> authViewModel.decide(request.id, false) },
-                    onOpenVault = { if (pendingBiometricRequest == null) showingVault = true }
+                    onOpenVault = { if (pendingBiometricRequest == null) openVault { showingVault = true } }
                 )
             }
+        }
+    }
+
+    private fun openVault(onFallback: () -> Unit) {
+        val activityClass = runCatching {
+            Class.forName("com.aliddell.universalauth.vault.VaultActivity")
+        }.getOrNull()
+        if (activityClass != null) {
+            startActivity(Intent(this, activityClass))
+        } else {
+            onFallback()
         }
     }
 
@@ -385,7 +397,7 @@ fun PendingRequestsScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRefresh) { Text("Refresh") }
-                Button(onClick = onOpenVault) { Text("Saved logins") }
+                Button(onClick = onOpenVault) { Text("Open vault") }
             }
             Spacer(modifier = Modifier.height(8.dp))
             state.error?.let { Text("Error: $it", color = MaterialTheme.colorScheme.error) }

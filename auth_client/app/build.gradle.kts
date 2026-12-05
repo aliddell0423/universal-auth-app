@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -15,6 +16,7 @@ val localProperties = Properties().apply {
     }
 }
 
+
 android {
     namespace = "com.aliddell.universalauth"
     compileSdk {
@@ -27,6 +29,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "BROKER_BASE_URL", "\"http://192.168.1.167:8080\"")
         buildConfigField("String", "BROKER_TOKEN", "\"${localProperties.getProperty("broker.token", "")}\"")
@@ -49,6 +52,11 @@ android {
         compose = true
         buildConfig = true
     }
+    sourceSets {
+        named("main") {
+            assets.srcDir(layout.buildDirectory.dir("vault-assets").get().asFile)
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -56,6 +64,10 @@ android {
 }
 
 dependencies {
+    implementation(project(":capacitor-android"))
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
@@ -78,4 +90,51 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.junit)
+}
+
+run {
+    val vaultAssetsDir = layout.buildDirectory.dir("vault-assets")
+    val vaultUiDist = rootProject.file("../vault-ui/dist")
+
+    tasks.register("syncVaultUiAssets") {
+        inputs.dir(vaultUiDist)
+        outputs.dir(vaultAssetsDir.map { it.dir("public") })
+        doLast {
+            val out = vaultAssetsDir.get().dir("public").asFile
+            out.deleteRecursively()
+            out.mkdirs()
+            check(File(vaultUiDist, "index.html").isFile) { "Build vault-ui production dist before building Android." }
+            vaultUiDist.copyRecursively(out, overwrite = true)
+        }
+    }
+
+    tasks.register("writeCapacitorConfig") {
+        val source = rootProject.file("../vault-ui/capacitor.config.json")
+        val configFile = vaultAssetsDir.map { it.file("capacitor.config.json").asFile }
+        inputs.file(source)
+        outputs.file(configFile)
+        doLast {
+            val config = groovy.json.JsonSlurper().parse(source) as Map<*, *>
+            check(config["appId"] == "com.aliddell.universalauth" && config["webDir"] == "dist")
+            val server = config["server"] as? Map<*, *>
+            check(server != null && server.keys.all { it in setOf("hostname", "androidScheme") } &&
+                server["hostname"] == "localhost" && server["androidScheme"] == "https") {
+                "Only bundled https://localhost vault assets are allowed."
+            }
+            configFile.get().apply {
+                parentFile.mkdirs()
+                writeText(groovy.json.JsonOutput.toJson(mapOf(
+                    "appId" to config["appId"], "appName" to config["appName"], "webDir" to "public",
+                    "server" to server,
+                    "android" to mapOf("allowMixedContent" to false, "webContentsDebuggingEnabled" to false),
+                    "plugins" to mapOf("CapacitorHttp" to mapOf("enabled" to false),
+                        "CapacitorCookies" to mapOf("enabled" to false))
+                )))
+            }
+        }
+    }
+
+    tasks.named("preBuild") {
+        dependsOn("syncVaultUiAssets", "writeCapacitorConfig")
+    }
 }

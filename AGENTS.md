@@ -1,6 +1,11 @@
 # Agent notes
 
-- Verify everything: `./scripts/verify-all.sh` (fixture sync, Go test + vet for `auth-broker`, `vault-service`, `desktop-agent`, Android unit tests and debug build).
+- Verify everything: `./scripts/verify-all.sh` (shared UI install/typecheck/lint/tests/build and Go asset staging, fixture sync, Go test + vet for `auth-broker`, `vault-service`, `desktop-agent`, Android unit tests and debug build).
+- Shared vault UI: `cd vault-ui && npm ci && npm run build`. Browser tests: `npx playwright install chromium && npm run test:browser` (synthetic data only). Use Node 22.13+ for all tooling; the older system Node may warn about ESLint dependency engines.
+- Desktop vault: `bash desktop-agent/scripts/stage-vault-ui.sh`, then `cd desktop-agent && go build ./cmd/ua-vault-ui && ./ua-vault-ui` in a terminal. Open its single-use launch link; Enter issues another. Vite development mode alone has no vault backend and must not proxy production tokens.
+- Android requires the frontend dependencies and production `vault-ui/dist` before Gradle builds. Gradle stages bundled assets automatically; `cd vault-ui && npm run sync:android` stages explicitly without Capacitor CLI. Keep the existing Android project and Keystore aliases; do not regenerate a Capacitor Android project.
+- Verification compiles the Android instrumentation APK; running it requires an explicitly approved device/emulator via `cd auth_client && ./gradlew :app:connectedDebugAndroidTest`. This does not replace manual biometric/Autofill acceptance.
+- If existing Gradle dex caches report `Input/output error`, use an isolated cache without deleting the old one: from the repo root, `GRADLE_USER_HOME="$PWD/auth_client/build/vault-gradle-home" ./scripts/verify-all.sh`. This worked during the shared UI integration.
 - Each Go component is its own module; run `go` commands from inside its directory, not the repo root.
 - Contract fixtures live in `testdata/contracts/` and are mirrored for Android: after changing them run `rsync -a testdata/contracts/ auth_client/app/src/test/resources/contracts/`.
 - `testdata/contracts/release_vector_v3.json` is generated: `cd desktop-agent && UPDATE_VECTORS=1 go test ./internal/release/ -run TestContractReleaseVectorV3`, then re-sync. The Android `SecureReleaseVectorTest` consumes it.

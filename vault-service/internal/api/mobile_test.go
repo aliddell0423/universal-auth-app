@@ -484,25 +484,37 @@ func TestMobileRejectsNoncanonicalTargets(t *testing.T) {
 	}
 }
 
-func TestMobileOnlyReturnsLogins(t *testing.T) {
+func TestMobileAllowlistedKinds(t *testing.T) {
 	px := newPixel(t)
 	srv, _ := approvalServer(t, px)
 	h := srv.Config.Handler
 	login := v3Input(t, "", "https://github.com", "me")
 	seedCredential(t, srv, login)
+	byKind := map[string]model.CredentialPackageInput{model.KindLogin: login}
 	for _, kind := range []string{model.KindSecret, model.KindSSHKey} {
 		in := v3Input(t, "", "test/"+kind, "")
 		in.Kind = kind
 		seedCredential(t, srv, in)
-		path := "/" + in.CredentialID
-		checkMobileResponse(t, serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + path}, px, nil), http.StatusNotFound)
-		for _, prefix := range []string{"?kind=", "?kind=login&kind="} {
-			checkMobileResponse(t, serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + prefix + kind}, px, nil), http.StatusBadRequest)
-		}
-		if resp := send(t, http.MethodGet, srv.URL+"/v1/credentials"+path, nil); resp.StatusCode != http.StatusOK {
-			t.Fatalf("desktop get %s: %d", kind, resp.StatusCode)
-		}
+		byKind[kind] = in
 	}
+	// Every allowlisted kind is listable explicitly and its package readable.
+	for _, kind := range []string{model.KindLogin, model.KindSecret, model.KindSSHKey} {
+		w := serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + "?kind=" + kind}, px, nil)
+		checkMobileResponse(t, w, http.StatusOK)
+		var list []model.CredentialMeta
+		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || len(list) != 1 || list[0].CredentialID != byKind[kind].CredentialID || list[0].Kind != kind {
+			t.Fatalf("mobile list kind=%s: %+v, %v", kind, list, err)
+		}
+		checkMobileResponse(t, serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + "/" + byKind[kind].CredentialID}, px, nil), http.StatusOK)
+	}
+	// One signed request may combine several allowlisted kinds.
+	w := serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + "?kind=login&kind=secret&kind=ssh_key"}, px, nil)
+	checkMobileResponse(t, w, http.StatusOK)
+	var all []model.CredentialMeta
+	if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil || len(all) != 3 {
+		t.Fatalf("combined list: %+v, %v", all, err)
+	}
+	// Omitted or empty kind still defaults to login for old clients.
 	for _, query := range []string{"", "?kind=", "?kind=login", "?origin=https%3A%2F%2Fgithub.com"} {
 		w := serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + query}, px, nil)
 		checkMobileResponse(t, w, http.StatusOK)
@@ -511,7 +523,15 @@ func TestMobileOnlyReturnsLogins(t *testing.T) {
 			t.Fatalf("mobile list: %+v, %v", list, err)
 		}
 	}
-	checkMobileResponse(t, serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + "/" + login.CredentialID}, px, nil), http.StatusOK)
+	// Kinds outside the allowlist are rejected.
+	for _, query := range []string{"?kind=note", "?kind=login&kind=note", "?kind=LOGIN", "?kind=secret&kind=ssh_key&kind="} {
+		w := serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath + query}, px, nil)
+		if query == "?kind=secret&kind=ssh_key&kind=" {
+			checkMobileResponse(t, w, http.StatusOK)
+			continue
+		}
+		checkMobileResponse(t, w, http.StatusBadRequest)
+	}
 	checkMobileResponse(t, serveSignedMobile(t, h, &mobileReq{rawURL: mobileListPath, key: newPixel(t).priv}, px, nil), http.StatusUnauthorized)
 }
 

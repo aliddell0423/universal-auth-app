@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"vault-service/internal/model"
+	"vault-service/internal/store"
 )
 
 // Mobile read auth lets the Pixel phone read the vault directly, without the
@@ -43,6 +45,15 @@ const (
 	// never be reused while its signature is still valid.
 	mobileNonceCapacity = 8192
 )
+
+// mobileKinds is the explicit allowlist of credential kinds a signed mobile
+// client may read. A list request that omits kind still defaults to login for
+// older clients; the shared UI names each kind explicitly.
+var mobileKinds = map[string]bool{
+	model.KindLogin:  true,
+	model.KindSecret: true,
+	model.KindSSHKey: true,
+}
 
 // mobileCanonical encodes the fields after validation by verifyMobileRequest.
 // That validation disallows line breaks in the decoded path and raw query;
@@ -214,29 +225,60 @@ func (s *Server) handleMobileList(w http.ResponseWriter, r *http.Request) {
 	if resource == "" {
 		resource = query.Get("origin")
 	}
+	// Repeated kind parameters are allowed as long as every value is in the
+	// mobile allowlist; each allowlisted kind is listed in one signed request.
+	kinds := make(map[string]bool)
 	for _, kind := range query["kind"] {
-		if kind != "" && kind != model.KindLogin {
-			writeApiError(w, http.StatusBadRequest, "UA-VAULT-003", "vault.mobile_list", "only login credentials are available on mobile", "Omit kind or use kind=login.", false)
+		if kind == "" {
+			continue
+		}
+		if !mobileKinds[kind] {
+			writeApiError(w, http.StatusBadRequest, "UA-VAULT-003", "vault.mobile_list", "unsupported credential kind", "Use kind=login, kind=secret or kind=ssh_key.", false)
 			return
 		}
+		kinds[kind] = true
 	}
-	meta, err := s.store.ListFiltered(r.Context(), resource, model.KindLogin)
-	if err != nil {
-		if strings.Contains(err.Error(), "invalid resource") {
-			writeApiError(w, http.StatusBadRequest, "UA-VAULT-003", "vault.mobile_list", err.Error(), "Check the resource parameter.", false)
+	if len(kinds) == 0 {
+		kinds[model.KindLogin] = true
+	}
+	ordered := make([]string, 0, len(kinds))
+	for kind := range kinds {
+		ordered = append(ordered, kind)
+	}
+	sort.Strings(ordered)
+	var meta []model.CredentialMeta
+	for _, kind := range ordered {
+		m, err := s.store.ListFiltered(r.Context(), resource, kind)
+		if err != nil {
+			if strings.Contains(err.Error(), "invalid resource") {
+				writeApiError(w, http.StatusBadRequest, "UA-VAULT-003", "vault.mobile_list", err.Error(), "Check the resource parameter.", false)
+				return
+			}
+			writeApiError(w, http.StatusInternalServerError, "UA-VAULT-004", "vault.mobile_list", "Failed to list credentials.", "Check the vault service logs.", false)
 			return
 		}
-		writeApiError(w, http.StatusInternalServerError, "UA-VAULT-004", "vault.mobile_list", "Failed to list credentials.", "Check the vault service logs.", false)
-		return
+		meta = append(meta, m...)
+	}
+	if meta == nil {
+		meta = []model.CredentialMeta{}
 	}
 	writeJSON(w, http.StatusOK, meta)
 }
 
 func (s *Server) handleMobileCredential(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, mobileListPath+"/")
-	pkg, err := s.store.GetLoginPackageByID(r.Context(), id)
+	pkg, err := s.store.GetPackageByID(r.Context(), id)
 	if err != nil {
 		s.writeStoreError(w, err, "vault.mobile_package")
+		return
+	}
+	// v2 rows carry no kind column value in the wire package; they are logins.
+	kind := pkg.Kind
+	if kind == "" {
+		kind = model.KindLogin
+	}
+	if !mobileKinds[kind] {
+		s.writeStoreError(w, store.ErrNotFound, "vault.mobile_package")
 		return
 	}
 	writeJSON(w, http.StatusOK, pkg)

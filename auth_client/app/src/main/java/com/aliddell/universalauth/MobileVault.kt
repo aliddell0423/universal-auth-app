@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.aliddell.universalauth.crypto.ApprovalKeyManager
 import com.aliddell.universalauth.crypto.SecureRelease
 import com.aliddell.universalauth.crypto.VaultKeyManager
+import com.aliddell.universalauth.data.ALLOWED_KINDS
 import com.aliddell.universalauth.data.MobileVaultRepository
 import java.security.Signature
 import kotlin.coroutines.resume
@@ -22,6 +23,15 @@ import kotlinx.coroutines.withContext
 
 data class MobileLogin(val id: String, val resource: String, val account: String)
 
+data class MobileEntry(
+    val id: String,
+    val kind: String,
+    val resource: String,
+    val account: String,
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
 /** Use one instance per activity, from the main thread. Results are delivered on the main
  * thread and are discarded if the activity is destroyed. Keep plaintext only as long as needed.
  */
@@ -30,12 +40,32 @@ class MobileVault(private val activity: FragmentActivity) {
     private val approvalKey by lazy { ApprovalKeyManager() }
     private val vaultKey by lazy { VaultKeyManager() }
     private var busy = false
+    private var job: kotlinx.coroutines.Job? = null
+
+    @MainThread
+    fun cancel() {
+        job?.cancel()
+    }
 
     @MainThread
     fun list(resource: String? = null, onResult: (Result<List<MobileLogin>>) -> Unit) = runOperation(onResult) {
         val repo = repository
         val headers = sign("View saved logins", resource, repo.listUrl(resource), repo)
         withContext(Dispatchers.IO) { repo.list(headers) }
+    }
+
+    @MainThread
+    fun listEntries(
+        kinds: List<String>,
+        resource: String? = null,
+        onResult: (Result<List<MobileEntry>>) -> Unit
+    ) = runOperation(onResult) {
+        require(kinds.isNotEmpty() && kinds.all { it in ALLOWED_KINDS }) {
+            "Unsupported credential kind."
+        }
+        val repo = repository
+        val headers = sign("View vault entries", resource, repo.listUrl(resource, kinds), repo)
+        withContext(Dispatchers.IO) { repo.listEntries(headers) }
     }
 
     @MainThread
@@ -47,7 +77,7 @@ class MobileVault(private val activity: FragmentActivity) {
         val repo = repository
         val keyId = vaultKey.keyId()
         val subtitle = if (login.account.isEmpty()) login.resource else "${login.resource} · ${login.account}"
-        val headers = sign("Authorize vault access", subtitle, repo.loginUrl(login.id), repo)
+        val headers = sign("Authorize vault access", subtitle, repo.credentialUrl(login.id), repo)
         val pkg = withContext(Dispatchers.IO) { repo.credential(headers, login, keyId) }
 
         // The per-use signing CryptoObject is not relied on to authorize time-bound ECDH.
@@ -58,6 +88,28 @@ class MobileVault(private val activity: FragmentActivity) {
             SecureRelease.unlockCredential(pkg, vaultKey::createKeyAgreement)
         } catch (_: Exception) {
             throw SecurityException("Could not unlock this saved login.")
+        }
+    }
+
+    @MainThread
+    fun unlockFields(
+        entry: MobileEntry,
+        action: String,
+        onResult: (Result<Map<String, String>>) -> Unit
+    ) = runOperation(onResult) {
+        require(entry.kind in ALLOWED_KINDS) { "Unsupported credential kind." }
+        val repo = repository
+        val keyId = vaultKey.keyId()
+        val subtitle = if (entry.account.isEmpty()) entry.resource else "${entry.resource} · ${entry.account}"
+        val headers = sign("Authorize vault access", subtitle, repo.credentialUrl(entry.id), repo)
+        val pkg = withContext(Dispatchers.IO) { repo.entryPackage(headers, entry, keyId) }
+
+        authenticate(action, subtitle, null)
+        requireForeground()
+        try {
+            SecureRelease.unlockFields(pkg, vaultKey::createKeyAgreement)
+        } catch (_: Exception) {
+            throw SecurityException("Could not unlock this vault entry.")
         }
     }
 
@@ -80,7 +132,7 @@ class MobileVault(private val activity: FragmentActivity) {
         }
         if (activity.isDestroyed) return
         busy = true
-        activity.lifecycleScope.launch {
+        job = activity.lifecycleScope.launch {
             val result = try {
                 requireForeground()
                 val value = operation()
@@ -92,6 +144,7 @@ class MobileVault(private val activity: FragmentActivity) {
                 Result.failure(e)
             } finally {
                 busy = false
+                job = null
             }
             if (!activity.isFinishing && !activity.isDestroyed) onResult(result)
         }

@@ -1,6 +1,7 @@
 package com.aliddell.universalauth.data
 
 import com.aliddell.universalauth.BuildConfig
+import com.aliddell.universalauth.MobileEntry
 import com.aliddell.universalauth.MobileLogin
 import com.aliddell.universalauth.crypto.SecureRelease
 import java.security.SecureRandom
@@ -19,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 private const val LIST_PATH = "/v1/mobile/credentials"
+internal val ALLOWED_KINDS = setOf("login", "secret", "ssh_key")
 private const val MAX_RESPONSE_BYTES = 4L * 1024 * 1024
 private val credentialIdPattern = Regex("(?:[0-9a-fA-F]{2})+")
 private val base64UrlPattern = Regex("[A-Za-z0-9_-]+")
@@ -26,14 +28,19 @@ private val base64UrlPattern = Regex("[A-Za-z0-9_-]+")
 internal class MobileVaultRepository {
     private val base = mobileVaultOrigin(BuildConfig.VAULT_BASE_URL, BuildConfig.DEBUG)
 
-    fun listUrl(resource: String? = null): HttpUrl = base.newBuilder().encodedPath(LIST_PATH)
-        .addQueryParameter("kind", "login")
-        .apply { resource?.let { addQueryParameter("resource", it) } }.build()
+    fun listUrl(resource: String? = null, kinds: List<String> = listOf("login")): HttpUrl {
+        require(kinds.isNotEmpty() && kinds.all { it in ALLOWED_KINDS }) { "Unsupported credential kind." }
+        return base.newBuilder().encodedPath(LIST_PATH)
+            .apply { kinds.forEach { addQueryParameter("kind", it) } }
+            .apply { resource?.let { addQueryParameter("resource", it) } }.build()
+    }
 
-    fun loginUrl(id: String): HttpUrl {
-        require(credentialIdPattern.matches(id)) { "Invalid saved login ID." }
+    fun credentialUrl(id: String): HttpUrl {
+        require(credentialIdPattern.matches(id)) { "Invalid credential ID." }
         return base.newBuilder().encodedPath(LIST_PATH).addPathSegment(id).build()
     }
+
+    fun loginUrl(id: String): HttpUrl = credentialUrl(id)
 
     fun signedRequest(url: HttpUrl, deviceId: String, signature: Signature): Request {
         val timestamp = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
@@ -52,8 +59,13 @@ internal class MobileVaultRepository {
 
     fun list(request: Request): List<MobileLogin> = decodeMobileLoginList(fetch(request))
 
+    fun listEntries(request: Request): List<MobileEntry> = decodeMobileEntryList(fetch(request))
+
     fun credential(request: Request, login: MobileLogin, keyId: String): SecureRelease.Package =
-        decodeMobilePackage(fetch(request), login, keyId)
+        decodeMobilePackage(fetch(request), MobileEntry(login.id, "login", login.resource, login.account), keyId)
+
+    fun entryPackage(request: Request, entry: MobileEntry, keyId: String): SecureRelease.Package =
+        decodeMobilePackage(fetch(request), entry, keyId)
 
     private fun fetch(request: Request): String = client.newCall(request).execute().use { response ->
         check(response.isSuccessful) { "Vault request failed (HTTP ${response.code})." }
@@ -93,28 +105,40 @@ internal fun mobileReadCanonical(
     "method=$method\npath=$path\nquery=$query\ntimestamp=$timestamp\nnonce=$nonce\ndevice_id=$deviceId\n").encodeToByteArray()
 
 @Serializable
-private data class LoginMetadata(
+private data class EntryMetadata(
     @SerialName("credential_id") val id: String,
     val kind: String,
     val resource: String,
     val account: String,
     @SerialName("pixel_vault_key_id") val keyId: String,
     @SerialName("crypto_version") val version: Int,
-    @SerialName("created_at") val createdAt: String,
-    @SerialName("updated_at") val updatedAt: String
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = ""
 )
 
-internal fun decodeMobileLoginList(body: String): List<MobileLogin> {
-    val metadata = decodeVaultJson<List<LoginMetadata>>(body)
+private fun checkMetadata(entry: EntryMetadata, ids: HashSet<String>) {
+    check(entry.kind in ALLOWED_KINDS && entry.version in 2..3 && entry.keyId.isNotEmpty() &&
+        entry.resource.isNotBlank() && entry.resource.none { it == '\r' || it == '\n' } &&
+        entry.account.none { it == '\r' || it == '\n' } &&
+        entry.createdAt.none { it == '\r' || it == '\n' } &&
+        entry.updatedAt.none { it == '\r' || it == '\n' } &&
+        credentialIdPattern.matches(entry.id) && ids.add(entry.id)) { "Invalid vault entry metadata." }
+}
+
+internal fun decodeMobileEntryList(body: String): List<MobileEntry> {
+    val metadata = decodeVaultJson<List<EntryMetadata>>(body)
     val ids = HashSet<String>()
-    return metadata.map { login ->
-        check(login.kind == "login" && login.version in 2..3 && login.keyId.isNotEmpty() &&
-            login.resource.isNotBlank() && login.resource.none { it == '\r' || it == '\n' } &&
-            login.account.none { it == '\r' || it == '\n' } &&
-            credentialIdPattern.matches(login.id) && ids.add(login.id)) { "Invalid saved login metadata." }
-        MobileLogin(login.id, login.resource, login.account)
+    return metadata.map { entry ->
+        checkMetadata(entry, ids)
+        MobileEntry(entry.id, entry.kind, entry.resource, entry.account, entry.createdAt, entry.updatedAt)
     }
 }
+
+internal fun decodeMobileLoginList(body: String): List<MobileLogin> =
+    decodeMobileEntryList(body).map { entry ->
+        check(entry.kind == "login") { "Invalid saved login metadata." }
+        MobileLogin(entry.id, entry.resource, entry.account)
+    }
 
 @Serializable
 private data class EncryptedLogin(
@@ -132,19 +156,19 @@ private data class EncryptedLogin(
     @SerialName("crypto_version") val version: Int
 )
 
-internal fun decodeMobilePackage(body: String, login: MobileLogin, keyId: String): SecureRelease.Package {
+internal fun decodeMobilePackage(body: String, entry: MobileEntry, keyId: String): SecureRelease.Package {
     val wire = decodeVaultJson<EncryptedLogin>(body)
-    val matchesLogin = when (wire.version) {
-        2 -> wire.kind.isEmpty() && wire.resource.isEmpty() && wire.origin == login.resource
-        3 -> wire.kind == "login" && wire.origin.isEmpty() && wire.resource == login.resource
+    val matchesEntry = when (wire.version) {
+        2 -> entry.kind == "login" && wire.kind.isEmpty() && wire.resource.isEmpty() && wire.origin == entry.resource
+        3 -> wire.kind == entry.kind && wire.kind in ALLOWED_KINDS && wire.origin.isEmpty() && wire.resource == entry.resource
         else -> false
     }
     // The account label is independent of the actual username. Match the label
     // against the list selection, not against the decrypted username.
-    if (!matchesLogin || wire.id != login.id || wire.account != login.account || wire.keyId != keyId ||
-        !credentialIdPattern.matches(wire.id) || keyId.isEmpty() || login.resource.isBlank() ||
-        login.resource.any { it == '\r' || it == '\n' }) {
-        throw SecurityException("Saved login no longer matches the vault package.")
+    if (!matchesEntry || wire.id != entry.id || wire.account != entry.account || wire.keyId != keyId ||
+        !credentialIdPattern.matches(wire.id) || keyId.isEmpty() || entry.resource.isBlank() ||
+        entry.resource.any { it == '\r' || it == '\n' }) {
+        throw SecurityException("Vault entry no longer matches the package.")
     }
     val pkg = SecureRelease.Package(
         wire.id, wire.kind, wire.resource, wire.origin, decodeBinary(wire.ciphertext),
