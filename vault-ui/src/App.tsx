@@ -15,6 +15,7 @@ export function App({ client }: { client: VaultClient }) {
   const [filter, setFilter] = useState<Kind | 'all'>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('name')
+  const [page, setPage] = useState(0)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -113,6 +114,12 @@ export function App({ client }: { client: VaultClient }) {
   const visible = entries?.filter(entry => (filter === 'all' || entry.kind === filter) && `${entry.resource} ${entry.account}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => sort === 'updated' ? (b.updated_at ?? '').localeCompare(a.updated_at ?? '') : a.resource.localeCompare(b.resource) || a.account.localeCompare(b.account)) ?? []
   const names = selected?.kind === 'login' ? ['username', 'password'] : fieldNames
+  const PAGE_SIZE = 25
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
+  const current = Math.min(page, pages - 1)
+  const pageEntries = visible.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE)
+
+  useEffect(() => setPage(0), [filter, query, sort])
 
   async function save(draft: Draft) {
     if (active.current || locked.current) throw new Error('Vault unavailable.')
@@ -142,7 +149,7 @@ export function App({ client }: { client: VaultClient }) {
       </select>
       <button className="btn btn-ghost btn-sm" onClick={lock}>Lock</button>
     </header>
-    <div className="max-w-[1600px] mx-auto grid md:grid-cols-[200px_1fr] min-h-[calc(100dvh-5rem)]">
+    <div className="w-full grid md:grid-cols-[200px_1fr] min-h-[calc(100dvh-5rem)]">
       <aside className="p-4 border-b md:border-b-0 md:border-r border-base-300">
         <p className="text-xs font-semibold uppercase tracking-widest opacity-50 px-3 mb-3">Personal vault</p>
         <nav aria-label="Vault categories"><ul className="menu menu-horizontal md:menu-vertical bg-base-100 rounded-box w-full gap-1">
@@ -167,28 +174,33 @@ export function App({ client }: { client: VaultClient }) {
           {notice && <div className="alert alert-soft" role="status">{notice}</div>}
         </div>
         {error && <div className="alert alert-error mb-4" role="alert">{error}</div>}
-        {!entries ? <section className="hero bg-base-100 rounded-box border border-base-300 min-h-80">
+        {!entries ? <section className="hero card bg-base-100 rounded-box border border-base-300 min-h-80 anim-fade-in">
           <div className="hero-content text-center"><div className="max-w-md space-y-4">
             <span className="badge badge-outline">Encrypted by design</span><h2 className="text-2xl font-semibold">Everything important, in one place.</h2>
             <p className="opacity-70">Load your vault to find a password or secret. On Android, authenticate to view the list. Secret values stay protected until you approve an action.</p>
             <button className="btn btn-primary" disabled={!!busy} onClick={load}>Load my vault</button>
           </div></div>
         </section> : <div className="grid lg:grid-cols-[minmax(260px,0.85fr)_minmax(0,1.3fr)] gap-4 items-start">
-          <section aria-label="Entries" className={`card bg-base-100 border border-base-300 ${selected ? 'hidden lg:flex' : ''}`}>
+          <section aria-label="Entries" className={`card bg-base-100 border border-base-300 anim-fade-in flex flex-col self-start ${selected ? 'hidden lg:flex' : ''}`}>
             <div className="card-body p-4 gap-3">
               <label className="input w-full"><span className="opacity-50" aria-hidden="true">⌕</span><input aria-label="Search vault" type="search" placeholder="Search site or account" value={query} onChange={event => setQuery(event.target.value)} /></label>
               <div className="flex justify-between items-center gap-2 text-xs"><span className="opacity-60">{visible.length} {visible.length === 1 ? 'item' : 'items'}</span><select className="select select-xs w-36" aria-label="Sort entries" value={sort} onChange={event => setSort(event.target.value)}><option value="name">Name A–Z</option><option value="updated">Recently updated</option></select></div>
             </div>
-            <ul className="list px-2 pb-2">
-              {visible.map(entry => <li key={entry.credential_id}><button className={`list-row w-full text-left cursor-pointer rounded-box hover:bg-base-200 ${selected?.credential_id === entry.credential_id ? 'bg-base-200' : ''}`} disabled={!!busy} onClick={() => choose(entry)}>
+            <ul className="list px-2 pb-2 overflow-y-auto min-h-0 max-h-[34dvh]">
+              {pageEntries.map((entry, index) => <li key={entry.credential_id} className="anim-fade-up" style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}><button className={`list-row vault-row w-full text-left cursor-pointer rounded-box hover:bg-base-200 ${selected?.credential_id === entry.credential_id ? 'bg-base-200' : ''}`} disabled={!!busy} onClick={() => choose(entry)}>
                 <div className="avatar avatar-placeholder"><div className="bg-base-300 rounded-xl w-10"><span>{entry.resource.replace(/^https?:\/\//, '').slice(0, 1).toUpperCase()}</span></div></div>
                 <div className="list-col-grow min-w-0"><p className="font-medium break-secret">{entry.resource}</p><p className="text-xs opacity-60 break-secret">{entry.account || (entry.kind === 'login' ? 'Saved login' : 'Named fields')}</p></div>
                 <span className="badge badge-ghost badge-sm">{kindLabels[entry.kind]}</span>
               </button></li>)}
             </ul>
             {!visible.length && <div className="p-8 text-center opacity-65">{query ? 'No matching entries. Try another search.' : 'No entries in this category yet.'}</div>}
+            {visible.length > PAGE_SIZE && <div className="flex items-center justify-center gap-3 border-t border-base-300 px-3 py-2 shrink-0">
+              <button className="btn btn-sm" disabled={!!busy || current === 0} onClick={() => setPage(current - 1)}>Previous</button>
+              <span className="text-sm opacity-70 tabular-nums">Page {current + 1} of {pages}</span>
+              <button className="btn btn-sm" disabled={!!busy || current >= pages - 1} onClick={() => setPage(current + 1)}>Next</button>
+            </div>}
           </section>
-          {selected ? <section aria-label="Entry details" className="card bg-base-100 border border-base-300 min-w-0">
+          {selected ? <section key={selected.credential_id} aria-label="Entry details" className="card bg-base-100 border border-base-300 min-w-0 anim-fade-in lg:sticky lg:top-4">
             <div className="card-body gap-5">
               <button className="btn btn-ghost btn-sm self-start lg:hidden" disabled={!!busy} onClick={() => window.history.back()}>Back to entries</button>
               <div><span className="badge badge-soft mb-3">{kindLabels[selected.kind]}</span><h2 className="card-title text-xl break-secret">{selected.resource}</h2><p className="text-sm opacity-60 break-secret mt-1">{selected.account || 'No account label'}</p></div>
@@ -203,7 +215,7 @@ export function App({ client }: { client: VaultClient }) {
                 <button className="btn btn-ghost text-error" disabled={!!busy} onClick={() => setDeleting(true)}>Delete</button>
               </div> : <p className="text-sm opacity-60">Read-only on Android. Add or edit entries in your desktop vault.</p>}
             </div>
-          </section> : <section className="hidden lg:flex card border border-dashed border-base-300 min-h-96 items-center justify-center p-8 text-center"><h2 className="text-lg font-medium">Your secrets stay yours.</h2><p className="text-sm opacity-60 mt-2">Select an entry to see its details and available actions.</p></section>}
+          </section> : <section className="hidden lg:flex card border border-dashed border-base-300 min-h-96 items-center justify-center p-8 text-center anim-fade-in"><h2 className="text-lg font-medium">Your secrets stay yours.</h2><p className="text-sm opacity-60 mt-2">Select an entry to see its details and available actions.</p></section>}
         </div>}
       </main>
     </div>
