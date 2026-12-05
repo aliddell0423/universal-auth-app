@@ -33,7 +33,13 @@ android {
     }
 
     buildTypes {
+        val vaultUrl = localProperties.getProperty("vault.baseUrl")
+        fun configString(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        getByName("debug") {
+            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "http://192.168.1.167:8081"))
+        }
         release {
+            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "https://192.168.1.167:8081"))
             optimization {
                 enable = false
             }

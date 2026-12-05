@@ -24,12 +24,13 @@ type Server struct {
 	store    *store.DB
 	token    string
 	approver *approval.Verifier
+	nonces   *nonceCache
 }
 
-// NewServer builds the API. approver may be nil, in which case overwrites and
-// deletes are refused.
+// NewServer builds the API. approver may be nil, in which case overwrites,
+// deletes and the signed mobile read endpoints are refused.
 func NewServer(db *store.DB, token string, approver *approval.Verifier) *Server {
-	return &Server{store: db, token: token, approver: approver}
+	return &Server{store: db, token: token, approver: approver, nonces: newNonceCache()}
 }
 
 // replaceBody is the PUT /v1/credentials/{id} body. Approval is the broker's
@@ -64,7 +65,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/credentials/exists", s.handleExists)
 	mux.HandleFunc("/v1/credentials/package", s.handlePackage)
 	mux.HandleFunc("/v1/credentials/", s.handleCredentialByID)
-	return authMiddleware(mux, s.token)
+	desktop := s.authMiddleware(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Mobile requests never enter the desktop mux, even when malformed.
+		if isMobilePath(r.URL.Path) {
+			s.handleMobile(w, r)
+			return
+		}
+		desktop.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -357,7 +366,7 @@ func writeApiError(w http.ResponseWriter, status int, code, stage, message, acti
 	_ = json.NewEncoder(w).Encode(model.NewApiError(code, stage, message, action, retryable))
 }
 
-func authMiddleware(next http.Handler, token string) http.Handler {
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, v1Prefix) {
 			next.ServeHTTP(w, r)
@@ -369,7 +378,7 @@ func authMiddleware(next http.Handler, token string) http.Handler {
 			return
 		}
 		provided := strings.TrimPrefix(auth, authHeaderPrefix)
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(s.token)) != 1 {
 			writeApiError(w, http.StatusUnauthorized, "UA-VAULT-008", "vault.auth", "unauthorized", "Provide a valid bearer token.", false)
 			return
 		}

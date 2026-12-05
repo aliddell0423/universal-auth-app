@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -95,6 +96,29 @@ class SecureReleaseVectorTest {
             doFinal(url.decode(response.encryptedDek))
         }
         assertArrayEquals(url.decode(str("expected_dek")), dek)
+    }
+
+    @Test
+    fun `mobile login decodes v2 and v3 JSON without mangling escapes`() {
+        val fields = """{"username":"user\u0040example.test","password":"line\n\"quoted\"\\end"}"""
+        val expected = SecureRelease.PlaintextCredential("user@example.test", "line\n\"quoted\"\\end")
+        assertEquals(expected, SecureRelease.parseCredential(fields.encodeToByteArray(), 2))
+        assertEquals(expected, SecureRelease.parseCredential("""{"fields":$fields}""".encodeToByteArray(), 3))
+    }
+
+    @Test
+    fun `malformed login payload is rejected without exposing text`() {
+        val invalid = listOf(
+            """{"fields":{"username":"secret"}}""",
+            """{"fields":{"username":"secret","password":42}}""",
+            """{"fields":{"username":"secret","password":null}}""",
+            """{"fields":{"username":"secret","password":"hidden",}}""",
+            """{"fields":{"username":"secret","password":"hidden"}}{}"""
+        )
+        for (body in invalid) {
+            val error = assertThrows(SecurityException::class.java) { SecureRelease.parseCredential(body.encodeToByteArray(), 3) }
+            assertEquals("Invalid credential JSON", error.message)
+        }
     }
 
     @Test

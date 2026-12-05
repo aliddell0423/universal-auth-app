@@ -127,6 +127,25 @@ func NewVerifier(spkiB64 string) (*Verifier, error) {
 	return &Verifier{pub: pub, deviceID: hex.EncodeToString(sum[:])}, nil
 }
 
+// DeviceID returns the trusted device identifier: the lowercase hex SHA-256
+// of the approver SPKI DER. The Pixel's signed proofs carry the same value.
+// A nil Verifier has no device.
+func (v *Verifier) DeviceID() string {
+	if v == nil {
+		return ""
+	}
+	return v.deviceID
+}
+
+// VerifyECDSA reports whether sig is a valid ASN.1 ECDSA signature over the
+// given digest under the pinned approver key. A nil Verifier verifies nothing.
+func (v *Verifier) VerifyECDSA(digest, sig []byte) bool {
+	if v == nil {
+		return false
+	}
+	return ecdsa.VerifyASN1(v.pub, digest, sig)
+}
+
 // Verify checks that req is a Pixel-approved authorisation for op, and that
 // the Pixel was shown currentResource (the credential's site before the write).
 func (v *Verifier) Verify(req *Request, op Op, currentResource string) error {

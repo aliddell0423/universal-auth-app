@@ -3,6 +3,9 @@ package com.aliddell.universalauth.crypto
 import com.aliddell.universalauth.data.ReleaseRequest
 import com.aliddell.universalauth.data.ReleaseResponse
 import com.aliddell.universalauth.data.ReleaseStage
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -41,6 +44,7 @@ object SecureRelease {
         val effectiveKind: String get() = kind.ifEmpty { "login" }
     }
 
+    @Serializable
     data class PlaintextCredential(
         val username: String,
         val password: String
@@ -123,26 +127,10 @@ object SecureRelease {
             throw SecurityException("invalid desktop signature")
         }
 
-        val wrapPublic = decodeP256PublicKey(pkg.wrapEphemeralPublic)
         val desktopReleasePublic = decodeP256PublicKey(Base64.getUrlDecoder().decode(release.desktopEphemeralPublic))
 
         onStage(ReleaseStage.UNLOCKING_VAULT_KEY)
-        val agreement = vaultKeyAgreement()
-        agreement.doPhase(wrapPublic, true)
-        val shared = agreement.generateSecret()
-
-        val wrapSalt = wrapSalt(pkg)
-        val wrapInfo = "universal-auth:vault-wrap-key:v${pkg.cryptoVersion}"
-        val wrapKey = HKDF.deriveSha256(
-            shared, wrapSalt,
-            wrapInfo.toByteArray(StandardCharsets.US_ASCII), 32
-        )
-
-        onStage(ReleaseStage.UNWRAPPING_DEK)
-        val dek = aesGcmDecrypt(wrapKey, pkg.wrappedDek, pkg.wrapNonce, wrapAAD(pkg))
-        if (dek.size != 32) {
-            throw SecurityException("dek length is ${dek.size}, want 32")
-        }
+        val dek = unwrapDek(pkg, vaultKeyAgreement) { onStage(ReleaseStage.UNWRAPPING_DEK) }
 
         onStage(ReleaseStage.PREPARING_TRANSFER)
         val responseKeyPair = generateResponseKeyPair()
@@ -182,12 +170,70 @@ object SecureRelease {
         )
     }
 
+    internal fun unlockCredential(pkg: Package, vaultKeyAgreement: () -> KeyAgreement): PlaintextCredential {
+        val dek = unwrapDek(pkg, vaultKeyAgreement)
+        return try {
+            decryptCredential(pkg, dek)
+        } finally {
+            dek.fill(0)
+        }
+    }
+
+    private fun unwrapDek(
+        pkg: Package,
+        vaultKeyAgreement: () -> KeyAgreement,
+        onUnwrap: () -> Unit = {}
+    ): ByteArray {
+        require(pkg.cryptoVersion == 2 || pkg.cryptoVersion == 3)
+        val wrapPublic = decodeP256PublicKey(pkg.wrapEphemeralPublic)
+        val agreement = vaultKeyAgreement()
+        agreement.doPhase(wrapPublic, true)
+        val shared = agreement.generateSecret()
+        val wrapKey = try {
+            val info = "universal-auth:vault-wrap-key:v${pkg.cryptoVersion}"
+            HKDF.deriveSha256(shared, wrapSalt(pkg), info.toByteArray(StandardCharsets.US_ASCII), 32)
+        } finally {
+            shared.fill(0)
+        }
+        val dek = try {
+            onUnwrap()
+            aesGcmDecrypt(wrapKey, pkg.wrappedDek, pkg.wrapNonce, wrapAAD(pkg))
+        } finally {
+            wrapKey.fill(0)
+        }
+        if (dek.size != 32) {
+            dek.fill(0)
+            throw SecurityException("Invalid vault key length")
+        }
+        return dek
+    }
+
     fun decryptCredential(pkg: Package, dek: ByteArray): PlaintextCredential {
         val plaintext = aesGcmDecrypt(dek, pkg.ciphertext, pkg.cipherNonce, credentialAAD(pkg))
-        val json = String(plaintext, StandardCharsets.UTF_8)
-        val username = jsonField(json, "username")
-        val password = jsonField(json, "password")
-        return PlaintextCredential(username, password)
+        return try {
+            parseCredential(plaintext, pkg.cryptoVersion)
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    @Serializable
+    private data class FieldPayload(val fields: PlaintextCredential)
+
+    internal fun parseCredential(plaintext: ByteArray, version: Int): PlaintextCredential {
+        return try {
+            val json = plaintext.decodeToString(throwOnInvalidSequence = true)
+            when (version) {
+                2 -> Json.decodeFromString<PlaintextCredential>(json)
+                3 -> Json.decodeFromString<FieldPayload>(json).fields
+                else -> throw SecurityException("Unsupported credential crypto version")
+            }
+        } catch (_: SerializationException) {
+            // Do not propagate parser errors that can include decrypted input.
+            throw SecurityException("Invalid credential JSON")
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            throw SecurityException("Invalid credential encoding")
+        }
     }
 
     private fun parsePackage(s: String): Package {
@@ -407,8 +453,4 @@ pixel_ephemeral_public_key=$pixelEphemeralPublic
         return b
     }
 
-    private fun jsonField(json: String, key: String): String {
-        val pattern = """"$key"\s*:\s*"([^"]*)"""".toRegex()
-        return pattern.find(json)?.groupValues?.get(1) ?: ""
-    }
 }

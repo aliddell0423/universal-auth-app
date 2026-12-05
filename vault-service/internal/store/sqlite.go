@@ -565,8 +565,22 @@ func (d *DB) CreateCredential(ctx context.Context, in model.CredentialPackageInp
 
 // GetPackageByID fetches a package by credential ID.
 func (d *DB) GetPackageByID(ctx context.Context, id string) (model.CredentialPackage, error) {
-	row := d.db.QueryRowContext(ctx, `SELECT `+packageColumns+` FROM credentials WHERE id = ?`, id)
-	r, err := scanPackageRow(row)
+	return d.getPackageByID(ctx, id, "")
+}
+
+// GetLoginPackageByID treats non-login credentials as not found.
+func (d *DB) GetLoginPackageByID(ctx context.Context, id string) (model.CredentialPackage, error) {
+	return d.getPackageByID(ctx, id, model.KindLogin)
+}
+
+func (d *DB) getPackageByID(ctx context.Context, id, kind string) (model.CredentialPackage, error) {
+	query := `SELECT ` + packageColumns + ` FROM credentials WHERE id = ?`
+	args := []any{id}
+	if kind != "" {
+		query += ` AND kind = ?`
+		args = append(args, kind)
+	}
+	r, err := scanPackageRow(d.db.QueryRowContext(ctx, query, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.CredentialPackage{}, ErrNotFound
 	}

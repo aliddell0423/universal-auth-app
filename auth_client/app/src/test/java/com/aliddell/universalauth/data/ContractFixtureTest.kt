@@ -1,6 +1,10 @@
 package com.aliddell.universalauth.data
 
+import com.aliddell.universalauth.MobileLogin
+import java.util.Base64
 import kotlinx.serialization.SerializationException
+import org.junit.Assert.assertThrows
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -20,6 +24,48 @@ class ContractFixtureTest {
         return javaClass.classLoader!!.getResourceAsStream(name)!!
             .bufferedReader()
             .use { it.readText() }
+    }
+
+    @Test
+    fun `mobile vault canonical bytes match fixture using encoded query`() {
+        val url = "https://vault.example/v1/mobile/credentials".toHttpUrl().newBuilder()
+            .addQueryParameter("kind", "login")
+            .addQueryParameter("resource", "https://github.com")
+            .build()
+        val bytes = mobileReadCanonical("GET", url.encodedPath, url.encodedQuery!!,
+            "2026-11-18T03:00:00Z", "AAAAAAAAAAAAAAAAAAAAAA", "0123456789abcdef".repeat(4))
+        assertEquals(load("contracts/vault_mobile_read_canonical.txt"), bytes.decodeToString())
+    }
+
+    @Test
+    fun `vault HTTP is confined to the default debug LAN origin`() {
+        val lan = "http://192.168.1.167:8081"
+        assertFalse(mobileVaultOrigin(lan, debug = true).isHttps)
+        assertThrows(IllegalArgumentException::class.java) { mobileVaultOrigin(lan, debug = false) }
+        assertThrows(IllegalArgumentException::class.java) { mobileVaultOrigin("http://vault.example", debug = true) }
+        assertThrows(IllegalArgumentException::class.java) { mobileVaultOrigin("$lan/path", debug = true) }
+        assertTrue(mobileVaultOrigin("https://vault.example", debug = false).isHttps)
+        assertTrue(mobileVaultOrigin("https://vault.example", debug = true).isHttps)
+    }
+
+    @Test
+    fun `mobile login package must match the selected metadata and local key`() {
+        val login = MobileLogin("0011", "https://example.com", "work")
+        fun binary(size: Int) = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(size))
+        val common = """"credential_id":"0011","ciphertext":"${binary(16)}","cipher_nonce":"${binary(12)}",
+            "wrapped_dek":"${binary(48)}","wrap_nonce":"${binary(12)}","wrap_ephemeral_public_key":"AA",
+            "pixel_vault_key_id":"local-key""""
+        val v3 = """{$common,"crypto_version":3,"kind":"login","resource":"https://example.com","account":"work"}"""
+        val v2 = """{$common,"crypto_version":2,"origin":"https://example.com"}"""
+        assertEquals(3, decodeMobilePackage(v3, login, "local-key").cryptoVersion)
+        assertEquals(2, decodeMobilePackage(v2, login.copy(account = ""), "local-key").cryptoVersion)
+        for (selection in listOf(login.copy(id = "0022"), login.copy(resource = "https://other.example"), login.copy(account = ""))) {
+            assertThrows(SecurityException::class.java) { decodeMobilePackage(v3, selection, "local-key") }
+        }
+        assertThrows(SecurityException::class.java) { decodeMobilePackage(v3, login, "other-key") }
+        assertThrows(SecurityException::class.java) { decodeMobilePackage(v3.replace("\"login\"", "\"secret\""), login, "local-key") }
+        assertThrows(SecurityException::class.java) { decodeMobilePackage(v3.replace("\"work\"", "false"), login, "local-key") }
+        assertThrows(SecurityException::class.java) { decodeMobilePackage("$v3{}", login, "local-key") }
     }
 
     @Test

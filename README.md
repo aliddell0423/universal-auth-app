@@ -61,7 +61,7 @@ This runs tests, builds the container, transfers it over SSH, replaces the runni
 
 ## Android client
 
-The Android client is in `auth_client/`. It is a minimal Jetpack Compose app written in Kotlin that displays pending authentication requests and lets you approve or deny them.
+The Android client is in `auth_client/`. It shows pending approval requests and provides read-only access to saved website logins on the Pixel.
 
 ### Android Studio requirement
 
@@ -104,6 +104,15 @@ The current app:
 - **signs each approval with a hardware-backed Android Keystore EC P-256 private key**.
 
 Deny does not require biometric authentication and does not produce a signature.
+
+### Mobile vault and Brave Autofill
+
+1. Deploy the updated vault service with `VAULT_APPROVER_PUBLIC_KEY` set to the Pixel’s existing approval public key. The mobile endpoints are read-only; the phone signs requests with that key and never receives the desktop vault token.
+2. Set `vault.baseUrl` in `auth_client/local.properties` to your HTTPS vault endpoint, using a certificate Android trusts. Debug builds default to `http://192.168.1.167:8081` for testing on the existing LAN only. LAN HTTP exposes login metadata and does not authenticate the server; don’t use it on untrusted networks. The phone needs network access to the vault, and on Android 17 may require the local-network permission.
+3. Build with `cd auth_client && ./gradlew :app:assembleDebug`, then install the APK on the paired Pixel with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Open **Saved logins**, unlock the list, search by site or account, then choose **Copy username** or **Copy password**. Each copy or fill has separate biometric prompts for the signed package request and the local decryption. Android marks the clip sensitive; don’t rely on immediate clipboard clearing.
+4. Select **Universal Auth** as Android’s preferred autofill service, then enable third-party autofill in Brave (if required by the installed version) and relaunch Brave. On a test login form, tap **Choose a login in Universal Auth**, unlock the list, select the account, and approve the fill. Android receives a one-use dataset; nothing is copied to the clipboard.
+
+This first release only fills compatible HTTPS login forms in official Brave stable on Android 12+. It matches the reported HTTPS hostname without aliases or parent-domain matching. Android’s Autofill API does not expose the destination port, so verify Brave’s address and use Copy for custom-port sites. Native apps, other browsers, and mobile saves are not supported. Test with a throwaway login first: cancel the biometric prompt, confirm nothing fills, then retry and approve. Also check that a different hostname offers no matching account.
 
 ### Security model
 

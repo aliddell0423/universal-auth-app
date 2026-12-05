@@ -1,0 +1,7 @@
+universal-auth:vault-mobile-read:v1
+method=GET
+path=/v1/mobile/credentials
+query=kind=login&resource=https%3A%2F%2Fgithub.com
+timestamp=2026-11-18T03:00:00Z
+nonce=AAAAAAAAAAAAAAAAAAAAAA
+device_id=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

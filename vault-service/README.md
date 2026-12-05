@@ -36,7 +36,7 @@ go build -o vault-service ./cmd/vault-service
 
 ## API
 
-All `/v1/*` endpoints require `Authorization: Bearer <VAULT_TOKEN>`.
+The desktop `/v1/credentials` endpoints require `Authorization: Bearer <VAULT_TOKEN>`.
 
 - `GET /healthz`, `GET /readyz`
 - `GET /v1/credentials[?resource=...&kind=...]`: list metadata (`credential_id`, `kind`, `resource`, `account`, timestamps). Never secrets.
@@ -48,6 +48,34 @@ All `/v1/*` endpoints require `Authorization: Bearer <VAULT_TOKEN>`.
 - `DELETE /v1/credentials/{id}` with `{"approval": ...}`: delete.
 
 `resource` is a web origin for `login` packages or a secret name for `secret` and `ssh_key` packages; `origin=` is accepted as an alias.
+
+### Mobile read-only endpoints
+
+The Pixel phone can read the vault directly through two GET-only routes that
+do not use the bearer token:
+
+- `GET /v1/mobile/credentials[?resource=...&kind=login]`: login metadata only. An explicit non-login kind returns 400.
+- `GET /v1/mobile/credentials/{id}`: one encrypted login package. Non-login IDs return 404.
+
+These routes require a signed request from the key pinned by
+`VAULT_APPROVER_PUBLIC_KEY` (the same P-256 approval key used for write
+approvals; without it they return 503):
+
+- `X-UA-Device-Id`: lowercase hex SHA-256 of the approver SPKI DER.
+- `X-UA-Timestamp`: RFC3339, within +/-5 minutes of server time.
+- `X-UA-Nonce`: unpadded Base64URL of 16 random bytes; single-use within its
+  validity window (in-process replay cache, nothing persisted). If the cache
+  is full of live entries, fresh requests return 503 until space is available.
+- `X-UA-Signature`: unpadded Base64URL of an ASN.1 ECDSA/SHA-256 signature over
+  the canonical bytes `universal-auth:vault-mobile-read:v1` plus `method`,
+  `path`, raw `query`, `timestamp`, `nonce`, `device_id` lines (format pinned
+  by `testdata/contracts/vault_mobile_read_canonical.txt`).
+
+No request body is accepted and only GET is allowed. Paths must be literal
+(no percent-encoded alternatives or dot segments); the decoded path and raw
+query must not contain line breaks. All mobile responses are marked
+`Cache-Control: no-store`. Mobile auth cannot authorize desktop reads or writes
+and never issues broker sessions or downstream tokens.
 
 ### Write approvals
 

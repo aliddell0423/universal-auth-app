@@ -1,8 +1,13 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.aliddell.universalauth
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
@@ -22,11 +27,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -56,13 +67,12 @@ class MainActivity : FragmentActivity() {
     private val keyManager = ApprovalKeyManager()
     private val vaultKeyManager = VaultKeyManager()
     private var pendingBiometricRequest: AuthRequest? = null
-    private lateinit var biometricPrompt: BiometricPrompt
+    private val mobileVault by lazy { MobileVault(this) }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        val executor = ContextCompat.getMainExecutor(this)
-        biometricPrompt = BiometricPrompt(this, executor,
+    // BiometricPrompt shares its callback per activity. Rebind it when an approval starts,
+    // rather than keeping a prompt whose callback could have been replaced by MobileVault.
+    private fun approvalPrompt(): BiometricPrompt =
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
@@ -126,6 +136,9 @@ class MainActivity : FragmentActivity() {
                 }
             })
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
         try {
             val needed = mutableListOf<String>()
             if (
@@ -176,12 +189,18 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val state = authViewModel.uiState.collectAsState()
-            PendingRequestsScreen(
-                state = state.value,
-                onRefresh = { authViewModel.refresh() },
-                onApprove = { request -> onApprove(request) },
-                onDeny = { request -> authViewModel.decide(request.id, false) }
-            )
+            var showingVault by remember { mutableStateOf(false) }
+            if (showingVault) {
+                SavedLoginsScreen(mobileVault, ::copyCredentialField) { showingVault = false }
+            } else {
+                PendingRequestsScreen(
+                    state = state.value,
+                    onRefresh = { authViewModel.refresh() },
+                    onApprove = { request -> onApprove(request) },
+                    onDeny = { request -> authViewModel.decide(request.id, false) },
+                    onOpenVault = { if (pendingBiometricRequest == null) showingVault = true }
+                )
+            }
         }
     }
 
@@ -229,7 +248,7 @@ class MainActivity : FragmentActivity() {
                 .setConfirmationRequired(true)
                 .setNegativeButtonText("Cancel")
                 .build()
-            biometricPrompt.authenticate(promptInfo)
+            approvalPrompt().authenticate(promptInfo)
         } else {
             try {
                 val signature = keyManager.createSignature()
@@ -243,7 +262,7 @@ class MainActivity : FragmentActivity() {
                     .setConfirmationRequired(true)
                     .setNegativeButtonText("Cancel")
                     .build()
-                biometricPrompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(signature))
+                approvalPrompt().authenticate(promptInfo, BiometricPrompt.CryptoObject(signature))
             } catch (e: KeyManagerException) {
                 pendingBiometricRequest = null
                 Toast.makeText(
@@ -254,6 +273,92 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+    private fun copyCredentialField(value: String, label: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("Saved login", value)
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(
+                if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE",
+                true
+            )
+        }
+        clipboard.setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "$label copied", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun SavedLoginsScreen(vault: MobileVault, onCopy: (String, String) -> Unit, onBack: () -> Unit) {
+    var logins by remember { mutableStateOf<List<MobileLogin>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val search = query.trim()
+    val matches = logins.orEmpty().filter {
+        it.resource.contains(search, ignoreCase = true) || it.account.contains(search, ignoreCase = true)
+    }
+
+    fun load() {
+        if (busy) return
+        busy = true
+        error = null
+        logins = null
+        vault.list { result ->
+            busy = false
+            result.onSuccess { logins = it }
+                .onFailure { error = it.message ?: "Could not load saved logins." }
+        }
+    }
+
+    fun copy(login: MobileLogin, username: Boolean) {
+        if (busy) return
+        busy = true
+        error = null
+        val field = if (username) "Username" else "Password"
+        vault.unlock(login, "Copy ${field.lowercase()}") { result ->
+            busy = false
+            result.onSuccess { credential ->
+                onCopy(if (username) credential.username else credential.password, field)
+            }.onFailure { error = it.message ?: "Could not unlock this saved login." }
+        }
+    }
+
+    BackHandler { if (!busy) onBack() }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Saved logins") }, navigationIcon = {
+            TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+        })
+    }) { padding ->
+        Column(Modifier.padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { load() }, enabled = !busy) {
+                Text(if (logins == null) "Unlock login list" else "Refresh logins")
+            }
+            if (busy) CircularProgressIndicator()
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (logins != null) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search site or account") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (matches.isEmpty()) Text(if (search.isEmpty()) "No saved logins" else "No matching logins")
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(matches, key = { it.id }) { login ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(login.resource, style = MaterialTheme.typography.titleMedium)
+                                if (login.account.isNotEmpty()) Text(login.account)
+                                TextButton(onClick = { copy(login, true) }, enabled = !busy) { Text("Copy username") }
+                                TextButton(onClick = { copy(login, false) }, enabled = !busy) { Text("Copy password") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -261,7 +366,8 @@ fun PendingRequestsScreen(
     state: AuthViewModel.UiState,
     onRefresh: () -> Unit,
     onApprove: (AuthRequest) -> Unit,
-    onDeny: (AuthRequest) -> Unit
+    onDeny: (AuthRequest) -> Unit,
+    onOpenVault: () -> Unit
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("Universal Auth") }) }
@@ -277,7 +383,10 @@ fun PendingRequestsScreen(
                 Text("Device not registered", color = MaterialTheme.colorScheme.error)
             }
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onRefresh) { Text("Refresh") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRefresh) { Text("Refresh") }
+                Button(onClick = onOpenVault) { Text("Saved logins") }
+            }
             Spacer(modifier = Modifier.height(8.dp))
             state.error?.let { Text("Error: $it", color = MaterialTheme.colorScheme.error) }
             if (state.loading) CircularProgressIndicator()
