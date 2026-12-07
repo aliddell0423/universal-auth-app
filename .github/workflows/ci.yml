@@ -65,8 +65,8 @@ jobs:
 
       - name: Build container images
         run: |
-          docker build -f Containerfile -t auth-broker:dev auth-broker
-          docker build -f Containerfile -t vault-service:dev vault-service
+          docker build -f auth-broker/Containerfile -t auth-broker:dev auth-broker
+          docker build -f vault-service/Containerfile -t vault-service:dev vault-service
           docker save auth-broker:dev vault-service:dev -o images.tar
 
       - name: Upload image tarball
