@@ -71,6 +71,12 @@ To enable the deploy job:
 
 `deploy-dev.sh` re-runs the full verification before deploying, so a broken tree never ships even if invoked manually.
 
+### Remote access (tailnet)
+
+The Pixel reaches the broker and vault through Tailscale, so the app works off the home network without exposing either service publicly. On the VM, an unprivileged `tailscaled` (`--tun=userspace-networking`) runs as the `tailscaled.service` user systemd unit, and `tailscale serve` forwards `auth-host.tailf5d85d.ts.net:8080` and `:8081` to `localhost`. The Pixel uses the stock Tailscale app logged into the same tailnet.
+
+Android `local.properties` can override the compiled endpoints: `broker.baseUrl` and `vault.baseUrl` (defaults now point at the MagicDNS name). Debug builds allow plaintext HTTP only to the LAN IP and the tailnet host; the tunnel supplies the encryption.
+
 ## Android client
 
 The Android client is in `auth_client/`. It shows pending approval requests and provides read-only access to saved website logins on the Pixel.
