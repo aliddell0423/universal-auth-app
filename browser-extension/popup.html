@@ -4,44 +4,94 @@
 <meta charset="utf-8">
 <title>Universal Auth</title>
 <style>
+  :root {
+    --base-100: #ffffff; --base-200: #f6f7fb; --base-300: #e6e8f0;
+    --content: #25293d; --muted: #6b7280;
+    --primary: #605dff; --primary-content: #ffffff; --primary-soft: #eef0ff;
+    --error: #e11d48; --success: #15803d; --warn: #b45309;
+    --radius-box: 16px; --radius-field: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --base-100: #1d232a; --base-200: #191e24; --base-300: #2c3540;
+      --content: #ecf0f6; --muted: #9aa5b4;
+      --primary: #7b79ff; --primary-content: #ffffff; --primary-soft: #2b2a4d;
+      --error: #fb7185; --success: #4ade80; --warn: #fbbf24;
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; width: 360px; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; background: #fff; }
-  header { padding: 10px 14px; background: #f6f8fa; border-bottom: 1px solid #d0d7de; }
-  header b { font-size: 14px; }
-  header div { color: #59636e; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  section { padding: 10px 14px; border-bottom: 1px solid #eaeef2; }
-  h2 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #59636e; }
-  .login { padding: 6px 0; }
-  .login + .login { border-top: 1px solid #f0f2f4; }
+  body {
+    margin: 0; width: 380px;
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--content); background: var(--base-200);
+    background-image:
+      radial-gradient(34rem 20rem at -15% -15%, color-mix(in oklab, var(--primary) 12%, transparent), transparent 65%),
+      radial-gradient(30rem 22rem at 115% 0%, color-mix(in oklab, var(--primary) 8%, transparent), transparent 62%);
+  }
+  @keyframes ua-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  section { animation: ua-fade-up .22s ease both; }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px; background: color-mix(in srgb, var(--base-100) 88%, transparent);
+    border-bottom: 1px solid var(--base-300);
+  }
+  header .logo {
+    display: flex; align-items: center; justify-content: center; flex: none;
+    width: 32px; height: 32px; border-radius: 10px;
+    background: var(--primary); color: var(--primary-content);
+    font-weight: 700; font-size: 12px;
+  }
+  header b { font-size: 14px; letter-spacing: -0.01em; }
+  header div.site { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section {
+    margin: 10px 12px; padding: 12px 14px;
+    background: var(--base-100); border: 1px solid var(--base-300); border-radius: var(--radius-box);
+    box-shadow: 0 1px 2px rgba(0,0,0,.03), 0 10px 24px -22px rgba(0,0,0,.3);
+  }
+  h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .login { padding: 8px 0; }
+  .login + .login { border-top: 1px solid var(--base-300); }
   .who { display: flex; align-items: baseline; gap: 6px; }
   .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .who span { color: #59636e; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { font-size: 11px; color: #59636e; border: 1px solid #d0d7de; border-radius: 10px; padding: 0 6px; flex: none; }
-  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-  button { border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
-  button:hover { background: #eef1f4; }
-  button.p { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-  button.danger { color: #cf222e; }
-  button.link { border: 0; background: none; color: #0969da; padding: 0; }
-  form { display: grid; grid-template-columns: 84px 1fr; gap: 6px 8px; align-items: center; margin-top: 6px; }
+  .who span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 11px; color: var(--muted); border: 1px solid var(--base-300); border-radius: 999px; padding: 0 8px; flex: none; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  button {
+    border: 1px solid var(--base-300); background: var(--base-100); color: var(--content);
+    border-radius: var(--radius-field); padding: 5px 12px; cursor: pointer; font: inherit;
+    transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
+  }
+  button:hover { background: var(--base-200); }
+  button:active { transform: scale(.97); }
+  button.p { background: var(--primary); border-color: var(--primary); color: var(--primary-content); }
+  button.p:hover { background: color-mix(in oklab, var(--primary) 88%, black); }
+  button.danger { color: var(--error); }
+  button.link { border: 0; background: none; color: var(--primary); padding: 0; }
+  button.link:hover { background: none; text-decoration: underline; }
+  form { display: grid; grid-template-columns: 84px 1fr; gap: 8px; align-items: center; margin-top: 8px; }
   form .full { grid-column: 1 / -1; }
-  input, select { width: 100%; border: 1px solid #d0d7de; border-radius: 6px; padding: 4px 6px; font: inherit; }
+  form > label { font-size: 12px; color: var(--muted); }
+  input, select {
+    width: 100%; border: 1px solid var(--base-300); border-radius: var(--radius-field);
+    padding: 5px 8px; font: inherit; color: var(--content); background: var(--base-100);
+  }
+  input:focus, select:focus { outline: 2px solid color-mix(in oklab, var(--primary) 35%, transparent); outline-offset: 1px; border-color: var(--primary); }
   input[type=checkbox] { width: auto; }
   .pwrow { display: flex; gap: 4px; }
   .pwrow input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .muted { color: #59636e; font-size: 12px; }
+  .muted { color: var(--muted); font-size: 12px; }
   .msg { font-size: 12px; margin-top: 6px; }
-  .err { color: #cf222e; }
-  .ok { color: #1a7f37; }
-  .wait { color: #9a6700; }
+  .err { color: var(--error); }
+  .ok { color: var(--success); }
+  .wait { color: var(--warn); }
   [hidden] { display: none !important; }
   #search-results { max-height: 160px; overflow: auto; margin-top: 6px; }
-  #search-results .login { cursor: pointer; }
-  #search-results .login:hover { background: #eef4ff; }
+  #search-results .login { cursor: pointer; border-radius: var(--radius-field); padding: 6px 8px; transition: background .15s ease; }
+  #search-results .login:hover { background: var(--primary-soft); }
 </style>
 </head>
 <body>
-  <header><b>Universal Auth</b><div id="site">—</div></header>
+  <header><span class="logo">UA</span><div><b>Universal Auth</b><div id="site" class="site">—</div></div></header>
 
   <section id="logins-sec">
     <h2>Saved logins for this site</h2>

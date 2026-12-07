@@ -94,34 +94,63 @@ function fillLogin(passwordInput, credential) {
 // ---------- shadow-DOM UI ----------
 
 const STYLE = `
-:host { all: initial; }
-* { box-sizing: border-box; font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; }
-.panel { background: #fff; border: 1px solid #d0d7de; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); width: 320px; overflow: hidden; }
-.head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #f6f8fa; border-bottom: 1px solid #d0d7de; font-weight: 600; }
-.head small { font-weight: 400; color: #59636e; }
-.x { border: 0; background: none; cursor: pointer; font-size: 16px; color: #59636e; padding: 0 4px; }
-.sec { padding: 8px 12px; }
-.sec + .sec { border-top: 1px solid #eaeef2; }
-.row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.row:hover, .row:focus { background: #eef4ff; outline: none; }
+:host { all: initial;
+  --base-100: #ffffff; --base-200: #f6f7fb; --base-300: #e6e8f0;
+  --content: #25293d; --muted: #6b7280;
+  --primary: #605dff; --primary-content: #ffffff; --primary-soft: #eef0ff;
+  --error: #e11d48; --success: #15803d;
+}
+@media (prefers-color-scheme: dark) {
+  :host {
+    --base-100: #1d232a; --base-200: #191e24; --base-300: #2c3540;
+    --content: #ecf0f6; --muted: #9aa5b4;
+    --primary: #7b79ff; --primary-content: #ffffff; --primary-soft: #2b2a4d;
+    --error: #fb7185; --success: #4ade80;
+  }
+}
+@keyframes ua-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+* { box-sizing: border-box; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--content); }
+.panel {
+  background: var(--base-100); border: 1px solid var(--base-300); border-radius: 16px;
+  box-shadow: 0 2px 4px rgba(0,0,0,.06), 0 16px 40px -18px rgba(0,0,0,.35);
+  width: 328px; overflow: hidden; animation: ua-pop .2s ease both;
+}
+.head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--base-300);
+  background-image:
+    radial-gradient(12rem 6rem at -10% -40%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 70%),
+    radial-gradient(10rem 6rem at 110% -20%, color-mix(in oklab, var(--primary) 10%, transparent), transparent 65%);
+}
+.head small { font-weight: 400; color: var(--muted); }
+.x { border: 0; background: none; cursor: pointer; font-size: 16px; color: var(--muted); padding: 0 4px; border-radius: 6px; }
+.x:hover { color: var(--content); }
+.sec { padding: 10px 12px; }
+.sec + .sec { border-top: 1px solid var(--base-300); }
+.row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; cursor: pointer; transition: background .15s ease, transform .15s ease; }
+.row:hover, .row:focus { background: var(--primary-soft); outline: none; transform: translateX(2px); }
 .row .who { flex: 1; min-width: 0; }
 .row .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .who span { color: #59636e; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
-.badge { font-size: 11px; color: #59636e; border: 1px solid #d0d7de; border-radius: 10px; padding: 0 6px; }
-.muted { color: #59636e; font-size: 12px; }
-.pw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 6px 8px; word-break: break-all; margin: 6px 0; user-select: all; }
+.row .who span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.badge { font-size: 11px; color: var(--muted); border: 1px solid var(--base-300); border-radius: 999px; padding: 0 8px; }
+.muted { color: var(--muted); font-size: 12px; }
+.pw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--base-200); border: 1px solid var(--base-300); border-radius: 10px; padding: 7px 9px; word-break: break-all; margin: 6px 0; user-select: all; }
 .btns { display: flex; gap: 6px; flex-wrap: wrap; }
-button.b { border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-button.b:hover { background: #eef1f4; }
-button.p { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-button.p:hover { background: #1a5fd0; }
-button.link { border: 0; background: none; color: #0969da; cursor: pointer; padding: 0; }
+button.b { border: 1px solid var(--base-300); background: var(--base-100); color: var(--content); border-radius: 10px; padding: 5px 12px; cursor: pointer; transition: background .15s ease, transform .15s ease; }
+button.b:hover { background: var(--base-200); }
+button.b:active { transform: scale(.97); }
+button.p { background: var(--primary); border-color: var(--primary); color: var(--primary-content); }
+button.p:hover { background: color-mix(in oklab, var(--primary) 88%, black); }
+button.link { border: 0; background: none; color: var(--primary); cursor: pointer; padding: 0; }
+button.link:hover { text-decoration: underline; }
 .opts { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; margin-top: 6px; }
+.opts label { font-size: 12px; color: var(--muted); }
 .opts input[type=number] { width: 64px; }
 .opts input[type=text] { width: 100%; }
-input, select { border: 1px solid #d0d7de; border-radius: 6px; padding: 4px 6px; background: #fff; }
-.err { color: #cf222e; font-size: 12px; margin-top: 4px; }
-.ok { color: #1a7f37; }
+input, select { border: 1px solid var(--base-300); border-radius: 10px; padding: 5px 8px; background: var(--base-100); color: var(--content); }
+input:focus, select:focus { outline: 2px solid color-mix(in oklab, var(--primary) 35%, transparent); outline-offset: 1px; border-color: var(--primary); }
+.err { color: var(--error); font-size: 12px; margin-top: 4px; }
+.ok { color: var(--success); }
 .banner { position: fixed; top: 16px; right: 16px; }
 `;
 
