@@ -49,6 +49,14 @@ class ContractFixtureTest {
     }
 
     @Test
+    fun `vault HTTP debug plaintext also covers the tailnet origin`() {
+        val ts = "http://auth-host.tailf5d85d.ts.net:8081"
+        assertFalse(mobileVaultOrigin(ts, debug = true).isHttps)
+        assertThrows(IllegalArgumentException::class.java) { mobileVaultOrigin(ts, debug = false) }
+        assertThrows(IllegalArgumentException::class.java) { mobileVaultOrigin("http://auth-host.tailf5d85d.ts.net:9999", debug = true) }
+    }
+
+    @Test
     fun `mobile login package must match the selected metadata and local key`() {
         val login = MobileEntry("0011", "login", "https://example.com", "work")
         fun binary(size: Int) = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(size))

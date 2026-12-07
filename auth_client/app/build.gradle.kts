@@ -31,7 +31,9 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "BROKER_BASE_URL", "\"http://192.168.1.167:8080\"")
+        val brokerUrl = localProperties.getProperty("broker.baseUrl")
+            ?: "http://auth-host.tailf5d85d.ts.net:8080"
+        buildConfigField("String", "BROKER_BASE_URL", "\"$brokerUrl\"")
         buildConfigField("String", "BROKER_TOKEN", "\"${localProperties.getProperty("broker.token", "")}\"")
     }
 
@@ -39,10 +41,10 @@ android {
         val vaultUrl = localProperties.getProperty("vault.baseUrl")
         fun configString(value: String) = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         getByName("debug") {
-            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "http://192.168.1.167:8081"))
+            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "http://auth-host.tailf5d85d.ts.net:8081"))
         }
         release {
-            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "https://192.168.1.167:8081"))
+            buildConfigField("String", "VAULT_BASE_URL", configString(vaultUrl ?: "https://auth-host.tailf5d85d.ts.net:8081"))
             optimization {
                 enable = false
             }

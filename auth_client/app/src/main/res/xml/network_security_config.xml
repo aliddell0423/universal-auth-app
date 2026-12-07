@@ -2,4 +2,10 @@
 <network-security-config>
     <!-- Default: do not allow cleartext traffic. Debug builds override this for the LAN broker. -->
     <base-config cleartextTrafficPermitted="false" />
+    <!-- The tailnet endpoint is plaintext HTTP, but the WireGuard tunnel
+         provides encryption; this only permits cleartext to that host. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">auth-host.tailf5d85d.ts.net</domain>
+        <domain includeSubdomains="false">192.168.1.167</domain>
+    </domain-config>
 </network-security-config>

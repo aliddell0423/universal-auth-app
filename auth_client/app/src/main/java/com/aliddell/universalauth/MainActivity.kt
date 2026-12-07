@@ -473,7 +473,7 @@ fun PendingRequestsScreen(
                 .padding(padding)
                 .padding(16.dp)
         ) {
-            Text("Broker: 192.168.1.167")
+            Text("Broker: ${BuildConfig.BROKER_BASE_URL.removePrefix("http://").removePrefix("https://")}")
             Text("Status: ${state.status}")
             if (!state.deviceRegistered) {
                 Text("Device not registered", color = MaterialTheme.colorScheme.error)

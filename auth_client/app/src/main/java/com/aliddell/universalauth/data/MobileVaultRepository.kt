@@ -94,8 +94,11 @@ internal fun mobileVaultOrigin(value: String, debug: Boolean): HttpUrl {
     val url = value.toHttpUrlOrNull() ?: error("Configure a valid vault.baseUrl.")
     require(url.encodedPath == "/" && url.query == null && url.fragment == null &&
         url.username.isEmpty() && url.password.isEmpty()) { "Configure vault.baseUrl as a server origin." }
-    val debugLan = debug && url.scheme == "http" && url.host == "192.168.1.167" && url.port == 8081
-    require(url.isHttps || debugLan) { "The vault requires HTTPS." }
+    // Debug builds may use plaintext HTTP to the LAN host or the tailnet
+    // endpoint; the tailnet carries it inside the encrypted tunnel anyway.
+    val debugPlaintext = debug && url.scheme == "http" && url.port == 8081 &&
+        (url.host == "192.168.1.167" || url.host.endsWith(".ts.net"))
+    require(url.isHttps || debugPlaintext) { "The vault requires HTTPS." }
     return url
 }
 
