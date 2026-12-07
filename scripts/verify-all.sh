@@ -12,7 +12,7 @@ echo "=== Verifying contract fixture sync ==="
 
 echo "=== Browser extension: Chromium copy + generator tests ==="
 "$ROOT/browser-extension/scripts/sync-chromium.sh" --check
-node --test "$ROOT/browser-extension/test/"
+node --test "$ROOT"/browser-extension/test/*.test.js
 
 for mod in auth-broker vault-service desktop-agent; do
     echo "=== $mod: go test + go vet ==="
