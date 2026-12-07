@@ -93,12 +93,23 @@ class UniversalAuthMessagingService : FirebaseMessagingService() {
                 }
             )
         }
+        // Explicit intent: the package launch intent now opens the vault, but
+        // a notification tap must land on the approval flow.
         val launch = PendingIntent.getActivity(
             this, 0,
-            packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            Intent(this, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_APPROVE_REQUEST_ID, requestId)
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // MainActivity has an empty taskAffinity, so this approval
+                // surface is its own task: finishing after approval returns to
+                // the app that made the request, not to the vault.
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val deny = PendingIntent.getBroadcast(
+            this, 1,
+            Intent(this, DenyRequestReceiver::class.java)
+                .putExtra(DenyRequestReceiver.EXTRA_REQUEST_ID, requestId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
@@ -106,6 +117,7 @@ class UniversalAuthMessagingService : FirebaseMessagingService() {
             .setContentTitle("Universal Auth")
             .setContentText("A request needs your approval")
             .setContentIntent(launch)
+            .addAction(Notification.Action.Builder(null, "Deny", deny).build())
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
