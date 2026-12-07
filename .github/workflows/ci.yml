@@ -53,9 +53,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build container images
+        run: |
+          docker build -t auth-broker:dev auth-broker
+          docker build -t vault-service:dev vault-service
+          docker save auth-broker:dev vault-service:dev -o images.tar
+
+      - name: Upload image tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-images
+          path: images.tar
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: verify
+    needs: [verify, images]
     runs-on: [self-hosted, dev-vm]
     concurrency:
       group: deploy-dev
@@ -65,10 +89,17 @@ jobs:
       AUTH_DEV_PORT: ${{ vars.AUTH_DEV_PORT }}
       AUTH_DEV_USER: ${{ vars.AUTH_DEV_USER }}
       # The verify job already ran the full suite on this commit; the deploy
-      # host has no Android SDK, so re-verification would fail there.
+      # host has no Android SDK, so re-verification would fail there. Images
+      # come from the images job because the VM's disk cannot hold builds.
       SKIP_VERIFY: "1"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download container images
+        uses: actions/download-artifact@v4
+        with:
+          name: container-images
+          path: ${{ runner.temp }}
 
       - name: Install deploy SSH key
         run: |
@@ -77,4 +108,4 @@ jobs:
           echo "AUTH_DEV_SSH_KEY=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
 
       - name: Deploy broker and vault to the dev VM
-        run: ./scripts/deploy-dev.sh
+        run: IMAGE_TARBALL="$RUNNER_TEMP/images.tar" ./scripts/deploy-dev.sh

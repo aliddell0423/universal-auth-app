@@ -36,13 +36,18 @@ if [ -n "$AUTH_DEV_SSH_KEY" ]; then
 fi
 TARGET="$AUTH_DEV_USER@$AUTH_DEV_HOST"
 
-echo "==> Building auth-broker container"
-cd "$BROKER_DIR"
-podman build -t auth-broker:dev "$BROKER_DIR"
+if [ -n "${IMAGE_TARBALL:-}" ]; then
+    echo "==> Loading prebuilt images from $IMAGE_TARBALL"
+    podman load -i "$IMAGE_TARBALL"
+else
+    echo "==> Building auth-broker container"
+    cd "$BROKER_DIR"
+    podman build -t auth-broker:dev "$BROKER_DIR"
 
-echo "==> Building vault-service container"
-cd "$VAULT_DIR"
-podman build -t vault-service:dev "$VAULT_DIR"
+    echo "==> Building vault-service container"
+    cd "$VAULT_DIR"
+    podman build -t vault-service:dev "$VAULT_DIR"
+fi
 
 echo "==> Verifying remote broker env file"
 if ! ssh "${SSH_OPTS[@]}" "$TARGET" 'test -f ~/.config/auth-broker/auth-broker.env'; then
@@ -80,9 +85,13 @@ if ! ssh "${SSH_OPTS[@]}" "$TARGET" 'grep -qE "^VAULT_TOKEN=.+$" ~/.config/unive
     exit 1
 fi
 
-echo "==> Transferring images to $TARGET"
-podman save auth-broker:dev | ssh "${SSH_OPTS[@]}" "$TARGET" podman load
-podman save vault-service:dev | ssh "${SSH_OPTS[@]}" "$TARGET" podman load
+if [ -z "${IMAGE_TARBALL:-}" ]; then
+    echo "==> Transferring images to $TARGET"
+    podman save auth-broker:dev | ssh "${SSH_OPTS[@]}" "$TARGET" podman load
+    podman save vault-service:dev | ssh "${SSH_OPTS[@]}" "$TARGET" podman load
+else
+    echo "==> Prebuilt images already in the local store; skipping transfer"
+fi
 
 echo "==> Replacing remote containers"
 ssh "${SSH_OPTS[@]}" "$TARGET" '
