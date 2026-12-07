@@ -40,7 +40,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore google-services.json
-        run: printf '%s' "${{ secrets.GOOGLE_SERVICES_JSON }}" > auth_client/app/google-services.json
+        run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > auth_client/app/google-services.json
 
       - name: Verify everything
         run: ./scripts/verify-all.sh
