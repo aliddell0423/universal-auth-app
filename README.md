@@ -59,6 +59,18 @@ This runs tests, builds the container, transfers it over SSH, replaces the runni
 ./scripts/status-dev.sh
 ```
 
+### CI/CD
+
+`.github/workflows/ci.yml` runs `scripts/verify-all.sh` on every push and pull request (GitHub-hosted runner) and uploads the debug APK as a build artifact. On pushes to `master`, a `deploy` job then runs `deploy-dev.sh` on a self-hosted runner living on the dev VM, rebuilding and redeploying `auth-broker` and `vault-service`. Deploys are serialized with a concurrency group.
+
+To enable the deploy job:
+
+1. On the VM, add a repository runner with the label `dev-vm` (repo **Settings → Actions → Runners → New self-hosted runner**; use `labels=dev-vm` during `config.sh`). The runner host needs `podman`, `ssh`, and outbound HTTPS to github.com.
+2. Set repository **variables** (Settings → Secrets and variables → Actions → Variables): `AUTH_DEV_HOST`, `AUTH_DEV_PORT`, `AUTH_DEV_USER` — matching `deploy-dev.sh` (host/port may be omitted to use the script defaults).
+3. Set repository **secret** `AUTH_DEV_SSH_KEY`: the private key the runner uses to SSH to `AUTH_DEV_USER@AUTH_DEV_HOST`. If the runner is on the VM itself, generate a dedicated keypair, authorize it for the deploy user, and paste the private key.
+
+`deploy-dev.sh` re-runs the full verification before deploying, so a broken tree never ships even if invoked manually.
+
 ## Android client
 
 The Android client is in `auth_client/`. It shows pending approval requests and provides read-only access to saved website logins on the Pixel.
