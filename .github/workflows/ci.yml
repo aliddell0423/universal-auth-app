@@ -61,6 +61,9 @@ jobs:
       AUTH_DEV_HOST: ${{ vars.AUTH_DEV_HOST }}
       AUTH_DEV_PORT: ${{ vars.AUTH_DEV_PORT }}
       AUTH_DEV_USER: ${{ vars.AUTH_DEV_USER }}
+      # The verify job already ran the full suite on this commit; the deploy
+      # host has no Android SDK, so re-verification would fail there.
+      SKIP_VERIFY: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -69,25 +72,6 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "${{ secrets.AUTH_DEV_SSH_KEY }}" > "$RUNNER_TEMP/deploy_key"
           echo "AUTH_DEV_SSH_KEY=$RUNNER_TEMP/deploy_key" >> "$GITHUB_ENV"
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: vault-ui/package-lock.json
-
-      - name: Set up JDK
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: ${{ env.JAVA_VERSION }}
 
       - name: Deploy broker and vault to the dev VM
         run: ./scripts/deploy-dev.sh

@@ -12,7 +12,7 @@ if [ -z "$AUTH_DEV_USER" ]; then
     exit 1
 fi
 
-for cmd in go podman ssh curl; do
+for cmd in podman ssh curl; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "ERROR: $cmd is required on this workstation" >&2
         exit 1
@@ -23,8 +23,12 @@ REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BROKER_DIR="$REPO_ROOT/auth-broker"
 VAULT_DIR="$REPO_ROOT/vault-service"
 
-echo "==> Running full verification"
-"$REPO_ROOT/scripts/verify-all.sh"
+if [ "${SKIP_VERIFY:-0}" = "1" ]; then
+    echo "==> Skipping verification (SKIP_VERIFY=1; CI already verified this commit)"
+else
+    echo "==> Running full verification"
+    "$REPO_ROOT/scripts/verify-all.sh"
+fi
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=5 -p "$AUTH_DEV_PORT")
 if [ -n "$AUTH_DEV_SSH_KEY" ]; then
