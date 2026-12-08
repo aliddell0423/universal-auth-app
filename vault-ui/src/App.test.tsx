@@ -65,10 +65,38 @@ describe('App', () => {
     expect(screen.getByText('api-keys/widget')).toBeInTheDocument()
 
     change(screen.getByLabelText('Search vault'), '')
+    click(screen.getByRole('button', { name: 'Open navigation' }))
     click(screen.getByRole('button', { name: 'SSH keys' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByText('1 item')).toBeInTheDocument()
     expect(screen.getByText('keys/build-host')).toBeInTheDocument()
     expect(screen.queryByText('api-keys/widget')).not.toBeInTheDocument()
+  })
+
+  it('reviews approvals inside the vault and denies a request', async () => {
+    const request = { id: 'request-1', kind: 'credential_release', source: 'Desktop', resource: 'mail.example.test', message: 'Copy password' }
+    const client = mockClient({ listApprovals: vi.fn().mockResolvedValueOnce([request]).mockResolvedValue([]), approveRequest: vi.fn(async () => undefined), denyRequest: vi.fn(async () => undefined) }, androidCaps)
+    render(<App client={client} />)
+    click(screen.getByRole('button', { name: 'Open navigation' }))
+    click(screen.getByRole('button', { name: 'Approvals' }))
+    click(screen.getByRole('button', { name: 'Refresh requests' }))
+    await screen.findByText('mail.example.test')
+    click(screen.getByRole('button', { name: 'Deny' }))
+    await waitFor(() => expect(client.denyRequest).toHaveBeenCalledWith('request-1'))
+    expect(await screen.findByText('No pending requests.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open approvals' })).not.toBeInTheDocument()
+  })
+
+  it('hands a selected approval to native biometrics without claiming success', async () => {
+    const client = mockClient({ listApprovals: vi.fn(async () => [{ id: 'request-2', kind: 'vault_write', source: 'Desktop', resource: 'api/widget', message: 'Update entry' }]), approveRequest: vi.fn(async () => undefined), denyRequest: vi.fn(async () => undefined) }, androidCaps)
+    render(<App client={client} />)
+    click(screen.getByRole('button', { name: 'Open navigation' }))
+    click(screen.getByRole('button', { name: 'Approvals' }))
+    click(screen.getByRole('button', { name: 'Refresh requests' }))
+    await screen.findByText('api/widget')
+    click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(client.approveRequest).toHaveBeenCalledWith('request-2'))
+    expect(await screen.findByText('Refresh requests to check for pending approvals.')).toBeInTheDocument()
   })
 
   it('shows username/password for a login without discovery and calls copyField fresh each time', async () => {

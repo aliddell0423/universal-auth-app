@@ -9,6 +9,7 @@ export interface Entry {
   created_at?: string
   updated_at?: string
 }
+export interface ApprovalRequest { id: string; kind: string; source: string; resource: string; message: string }
 export interface Capabilities { manage: boolean; generate: boolean; nativeCopy: boolean }
 export class VaultError extends Error {}
 export interface Draft { kind: Kind; resource: string; account: string; fields: Record<string, string> }
@@ -24,7 +25,9 @@ export interface VaultClient {
   generate(length: number, symbols: boolean): Promise<string>
   cancel(): void
   lock(): Promise<void>
-  openApprovals?(): Promise<void>
+  listApprovals?(): Promise<ApprovalRequest[]>
+  approveRequest?(id: string): Promise<void>
+  denyRequest?(id: string): Promise<void>
 }
 
 interface NativeVault {
@@ -33,7 +36,9 @@ interface NativeVault {
   discoverFields(options: { id: string }): Promise<{ fields: string[] }>
   copyField(options: { id: string; field: string }): Promise<void>
   cancel(): Promise<void>
-  openApprovals(): Promise<void>
+  listApprovals(): Promise<{ requests: ApprovalRequest[] }>
+  approveRequest(options: { id: string }): Promise<void>
+  denyRequest(options: { id: string }): Promise<void>
 }
 
 const unsupported = async (): Promise<never> => { throw new Error('Manage this entry from the desktop vault.') }
@@ -133,6 +138,8 @@ export function createClient(): VaultClient {
     editFields: unsupported, create: unsupported, update: unsupported, delete: unsupported, generate: unsupported,
     cancel: () => { void plugin.cancel().catch(() => undefined) },
     lock: () => plugin.cancel(),
-    openApprovals: () => plugin.openApprovals(),
+    listApprovals: async () => (await plugin.listApprovals()).requests,
+    approveRequest: id => plugin.approveRequest({ id }),
+    denyRequest: id => plugin.denyRequest({ id }),
   }
 }

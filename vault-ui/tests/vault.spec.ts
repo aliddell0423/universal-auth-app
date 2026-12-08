@@ -50,6 +50,7 @@ test('renders vault metadata with no secret values in the DOM or storage', async
 
 test('switches light and dark themes on document element', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: 'Open navigation' }).click()
   const theme = page.locator('#theme')
   await theme.selectOption('dark')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -59,13 +60,33 @@ test('switches light and dark themes on document element', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
 })
 
-test('desktop layout shows filters sidebar and detail pane together', async ({ page }, testInfo) => {
+test('desktop layout hides categories in a flyout and keeps entry details accessible', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'desktop only')
   await openLoadedVault(page)
-  await expect(page.getByRole('button', { name: 'Logins' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Logins', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await expect(page.getByRole('button', { name: 'Logins', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByText('https://mail.example.test').click()
   await expect(page.getByRole('button', { name: 'Copy password' })).toBeVisible()
   await expect(page.getByText('2 items')).toBeVisible()
+})
+
+test('pagination stays at the viewport bottom while entries scroll', async ({ page }) => {
+  await page.route('**/api/entries', route => route.fulfill({ json: Array.from({ length: 26 }, (_, index) => ({ ...entries[0], credential_id: `entry-${index}`, resource: `site-${String(index).padStart(2, '0')}.example.test` })) }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Load my vault' }).click()
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeVisible()
+  const before = await next.boundingBox()
+  expect(before!.y + before!.height).toBeGreaterThan(page.viewportSize()!.height - 80)
+  const list = page.getByRole('region', { name: 'Entries', exact: true }).locator('ul')
+  await list.evaluate(element => { element.scrollTop = element.scrollHeight })
+  expect((await next.boundingBox())!.y).toBeCloseTo(before!.y, 0)
+  await next.click()
+  await expect(page.getByText('Page 2 of 2')).toBeVisible()
+  expect((await next.boundingBox())!.y).toBeCloseTo(before!.y, 0)
 })
 
 test('mobile layout swaps entry list for detail pane', async ({ page }, testInfo) => {

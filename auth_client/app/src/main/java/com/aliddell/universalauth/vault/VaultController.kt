@@ -3,14 +3,12 @@ package com.aliddell.universalauth.vault
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
-import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import androidx.fragment.app.FragmentActivity
-import com.aliddell.universalauth.MainActivity
 import com.aliddell.universalauth.MobileEntry
 import com.aliddell.universalauth.MobileVault
 import java.util.UUID
@@ -64,10 +62,6 @@ internal class VaultController(private val activity: FragmentActivity) {
                 copySensitive(value)
             })
         }
-    }
-
-    fun openApprovals() {
-        activity.startActivity(Intent(activity, MainActivity::class.java))
     }
 
     fun cancelAll() {

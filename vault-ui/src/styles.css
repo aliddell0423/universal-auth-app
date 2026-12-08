@@ -50,6 +50,11 @@ button { touch-action: manipulation; }
 .modal[open] .modal-box { animation: modal-pop 0.22s ease both; }
 .alert { animation: fade-up 0.2s ease both; }
 
+.nav-flyout { justify-items: start; }
+.nav-flyout .modal-box { width: min(20rem, 88vw); max-height: 100dvh; height: 100%; border-radius: 0 1.25rem 1.25rem 0; padding-top: max(1.5rem, env(safe-area-inset-top)); }
+.nav-flyout::backdrop { background: #0006; }
+.nav-flyout[open] .modal-box { animation: nav-slide 0.22s ease both; }
+@keyframes nav-slide { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 .break-secret { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
