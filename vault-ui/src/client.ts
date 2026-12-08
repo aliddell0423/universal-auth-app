@@ -10,7 +10,9 @@ export interface Entry {
   updated_at?: string
 }
 export interface ApprovalRequest { id: string; kind: string; source: string; resource: string; message: string }
-export interface Capabilities { manage: boolean; generate: boolean; nativeCopy: boolean }
+export interface Capabilities { manage: boolean; generate: boolean; nativeCopy: boolean; fileEncryption?: boolean }
+export interface FileOperation { source: string; destination: string }
+export interface EncryptFiles extends FileOperation { label: string }
 export class VaultError extends Error {}
 export interface Draft { kind: Kind; resource: string; account: string; fields: Record<string, string> }
 export interface VaultClient {
@@ -25,6 +27,8 @@ export interface VaultClient {
   generate(length: number, symbols: boolean): Promise<string>
   cancel(): void
   lock(): Promise<void>
+  encryptFiles?(options: EncryptFiles): Promise<{ keyId: string }>
+  decryptFiles?(options: FileOperation): Promise<void>
   listApprovals?(): Promise<ApprovalRequest[]>
   approveRequest?(id: string): Promise<void>
   denyRequest?(id: string): Promise<void>
@@ -64,6 +68,11 @@ export class DesktopClient implements VaultClient {
         if (response.status === 499) throw new VaultError('Operation cancelled. Refresh before retrying a write.')
         let code = ''
         try { code = (await response.json() as { code?: string }).code ?? '' } catch { code = '' }
+        if (code === 'invalid_paths') throw new VaultError('Use absolute local paths without symlinks. The source and destination parent must exist; the destination itself must not exist.')
+        if (code === 'invalid_archive') throw new VaultError('Choose a supported encrypted archive file.')
+        if (code === 'invalid_key') throw new VaultError('This archive does not reference a supported file encryption key in your vault.')
+        if (code === 'file_encryption_failed') throw new VaultError('Encryption did not complete. Its key was preserved in your vault. Check Pixel approval, local paths and available disk space before retrying. Originals were not removed.')
+        if (code === 'file_decryption_failed') throw new VaultError('Decryption did not complete. Check archive integrity, available disk space, and the new destination path. Originals were not removed.')
         if (code === 'denied') throw new VaultError('Denied on your Pixel. Nothing was released.')
         if (code === 'busy') throw new VaultError('Another vault operation is in progress. Wait or cancel it first.')
         if (response.status === 409) throw new VaultError('The entry changed or already exists. Refresh the vault before retrying.')
@@ -91,6 +100,8 @@ export class DesktopClient implements VaultClient {
     return result
   }
 
+  encryptFiles(options: EncryptFiles) { return this.request<{ keyId: string }>('files/encrypt', options) }
+  async decryptFiles(options: FileOperation) { await this.request('files/decrypt', options) }
   listEntries() { return this.request<Entry[]>('entries') }
   async discoverFields(id: string) { return (await this.request<{ fields: string[] }>('fields', { id })).fields }
   async copyField(id: string, field: string) {

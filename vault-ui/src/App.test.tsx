@@ -48,6 +48,36 @@ async function loadVault(client: VaultClient) {
 }
 
 describe('App', () => {
+  it('encrypts local paths only after acknowledging key retention and clears file controls on lock', async () => {
+    const client = mockClient({ encryptFiles: vi.fn(async () => ({ keyId: 'archive-key' })), decryptFiles: vi.fn(async () => undefined) }, { ...desktopCaps, fileEncryption: true })
+    render(<App client={client} />)
+    await waitFor(() => expect(client.status).toHaveBeenCalled())
+    click(screen.getByRole('button', { name: 'Open navigation' }))
+    click(await screen.findByRole('button', { name: 'File encryption' }))
+    change(screen.getByLabelText('File or folder to encrypt'), '/home/alice/private')
+    change(screen.getByLabelText('New encrypted archive path'), '/home/alice/backup.uaf')
+    change(screen.getByLabelText('Vault key label'), 'Documents')
+    expect(screen.getByRole('button', { name: 'Approve and encrypt' })).toBeDisabled()
+    click(screen.getByRole('checkbox'))
+    click(screen.getByRole('button', { name: 'Approve and encrypt' }))
+    await waitFor(() => expect(client.encryptFiles).toHaveBeenCalledWith({ source: '/home/alice/private', destination: '/home/alice/backup.uaf', label: 'Documents' }))
+    await screen.findByText(/Archive encrypted/)
+    click(screen.getByRole('button', { name: 'Decrypt' }))
+    change(screen.getByLabelText('Encrypted archive file'), '/home/alice/backup.uaf')
+    change(screen.getByLabelText('New extraction folder path'), '/home/alice/opened')
+    click(screen.getByRole('checkbox'))
+    click(screen.getByRole('button', { name: 'Approve and decrypt' }))
+    await waitFor(() => expect(client.decryptFiles).toHaveBeenCalledWith({ source: '/home/alice/backup.uaf', destination: '/home/alice/opened' }))
+    fireEvent(window, new Event('pagehide'))
+    expect(screen.queryByLabelText('Encrypted archive file')).not.toBeInTheDocument()
+  })
+
+  it('does not offer file encryption on Android', async () => {
+    render(<App client={mockClient({}, androidCaps)} />)
+    click(screen.getByRole('button', { name: 'Open navigation' }))
+    expect(screen.queryByRole('button', { name: 'File encryption' })).not.toBeInTheDocument()
+  })
+
   it('shows a connection error when status fails', async () => {
     const client = mockClient({ status: vi.fn(async () => { throw new Error('down') }) })
     render(<App client={client} />)

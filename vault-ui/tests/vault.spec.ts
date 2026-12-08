@@ -33,6 +33,24 @@ test.beforeEach(async ({ page }) => {
   await mockApi(page)
 })
 
+test('file encryption is accessible from the flyout and submits local paths', async ({ page }) => {
+  await page.route('**/api/status', route => route.fulfill({ json: { manage: true, generate: true, nativeCopy: false, fileEncryption: true, csrfToken: 'test-csrf' } }))
+  await page.route('**/api/files/encrypt', async route => {
+    expect(route.request().postDataJSON()).toEqual({ source: '/synthetic/private', destination: '/synthetic/backup.uaf', label: 'Documents' })
+    await route.fulfill({ json: { keyId: 'synthetic-key' } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: 'File encryption', exact: true }).click()
+  await page.getByLabel('File or folder to encrypt').fill('/synthetic/private')
+  await page.getByLabel('New encrypted archive path').fill('/synthetic/backup.uaf')
+  await page.getByLabel('Vault key label').fill('Documents')
+  await expect(page.getByRole('button', { name: 'Approve and encrypt' })).toBeDisabled()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Approve and encrypt' }).click()
+  await expect(page.getByText(/Archive encrypted/)).toBeVisible()
+})
+
 test('renders vault metadata with no secret values in the DOM or storage', async ({ page }) => {
   await openLoadedVault(page)
   await page.getByText('https://mail.example.test').click()

@@ -327,7 +327,7 @@ func TestStatusContract(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["manage"] != true || got["generate"] != true || got["nativeCopy"] != false || got["csrfToken"] == "" || len(got) != 4 {
+	if got["manage"] != true || got["generate"] != true || got["nativeCopy"] != false || got["fileEncryption"] != true || got["csrfToken"] == "" || len(got) != 5 {
 		t.Fatalf("status = %v", got)
 	}
 }

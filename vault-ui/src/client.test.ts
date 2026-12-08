@@ -69,6 +69,18 @@ describe('DesktopClient', () => {
     expect(JSON.parse(String(post.init.body))).toEqual({ id: 'cred-1' })
   })
 
+  it('sends file operations to the local agent with CSRF, without receiving key material', async () => {
+    const mock = fetchMock(path => jsonResponse(path.endsWith('status') ? { ...caps, fileEncryption: true } : path.endsWith('encrypt') ? { keyId: 'archive-key' } : {}))
+    const client = new DesktopClient()
+    await client.status()
+    await expect(client.encryptFiles({ source: '/private', destination: '/backup.uaf', label: 'Documents' })).resolves.toEqual({ keyId: 'archive-key' })
+    await client.decryptFiles({ source: '/backup.uaf', destination: '/opened' })
+    const posts = requests(mock).slice(1)
+    expect(posts.map(post => post.path)).toEqual(['/api/files/encrypt', '/api/files/decrypt'])
+    for (const post of posts) expect((post.init.headers as Record<string, string>)['X-UA-CSRF']).toBe('csrf-abc')
+    expect(JSON.parse(String(posts[0].init.body))).toEqual({ source: '/private', destination: '/backup.uaf', label: 'Documents' })
+  })
+
   it('copies the returned value to the clipboard', async () => {
     const mock = fetchMock(path => jsonResponse(path.endsWith('copy') ? { value: 'copied-secret' } : caps))
     const writeText = stubClipboard()

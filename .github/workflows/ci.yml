@@ -53,6 +53,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  file-encryption-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: desktop-agent/go.sum
+      - name: Verify Windows archive encryption
+        working-directory: desktop-agent
+        run: go test -race ./internal/filecrypt
+
   images:
     runs-on: ubuntu-latest
     steps:
@@ -79,7 +91,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [verify, images]
+    needs: [verify, file-encryption-windows, images]
     runs-on: [self-hosted, dev-vm]
     concurrency:
       group: deploy-dev

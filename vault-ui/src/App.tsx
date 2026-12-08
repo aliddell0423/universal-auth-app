@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApprovalRequest, Capabilities, Draft, Entry, Kind, VaultClient } from './client'
 import { VaultError } from './client'
 import { Editor } from './Editor'
+import { FileEncryption } from './FileEncryption'
 import { Modal } from './Modal'
 
 const kindLabels: Record<Kind, string> = { login: 'Login', secret: 'Secret', ssh_key: 'SSH key' }
@@ -14,7 +15,7 @@ export function App({ client }: { client: VaultClient }) {
   const [fieldNames, setFieldNames] = useState<string[]>()
   const [filter, setFilter] = useState<Kind | 'all'>('all')
   const [navigation, setNavigation] = useState(false)
-  const [section, setSection] = useState<'vault' | 'approvals'>('vault')
+  const [section, setSection] = useState<'vault' | 'approvals' | 'files'>('vault')
   const [requests, setRequests] = useState<ApprovalRequest[]>()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('name')
@@ -79,14 +80,14 @@ export function App({ client }: { client: VaultClient }) {
     return () => window.clearTimeout(timer)
   }, [editor, lock])
 
-  async function perform<T>(message: string, action: () => Promise<T>, success: (value: T) => void, completed = '') {
+  async function perform<T>(message: string, action: () => Promise<T>, success: (value: T) => void, completed: string | ((value: T) => string) = '') {
     if (active.current) return
     active.current = true
     const token = ++operation.current
     setBusy(message); setError(''); setNotice('')
     try {
       const value = await action()
-      if (token === operation.current) { success(value); setNotice(completed) }
+      if (token === operation.current) { success(value); setNotice(typeof completed === 'function' ? completed(value) : completed) }
     } catch (error) {
       if (token === operation.current) setError(error instanceof VaultError ? error.message : 'Operation did not complete. Check your connection, permissions or Pixel approval. Refresh before retrying a write.')
     } finally {
@@ -117,6 +118,7 @@ export function App({ client }: { client: VaultClient }) {
 
   const visible = entries?.filter(entry => (filter === 'all' || entry.kind === filter) && `${entry.resource} ${entry.account}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => sort === 'updated' ? (b.updated_at ?? '').localeCompare(a.updated_at ?? '') : a.resource.localeCompare(b.resource) || a.account.localeCompare(b.account)) ?? []
+  const archiveKey = selected?.kind === 'secret' && selected.resource.startsWith('file-archive/')
   const names = selected?.kind === 'login' ? ['username', 'password'] : fieldNames
   const PAGE_SIZE = 25
   const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
@@ -154,6 +156,7 @@ export function App({ client }: { client: VaultClient }) {
       <nav aria-label="Vault categories"><ul className="menu w-full gap-2">
         {filters.map(([kind, label]) => <li key={kind}><button className={section === 'vault' && filter === kind ? 'menu-active' : ''} aria-current={section === 'vault' && filter === kind ? 'page' : undefined} disabled={!!busy} onClick={() => { setFilter(kind); setSection('vault'); setSelected(undefined); setFieldNames(undefined); setNavigation(false) }}>{label}</button></li>)}
         {client.listApprovals && <li><button className={section === 'approvals' ? 'menu-active' : ''} disabled={!!busy} onClick={() => { setSection('approvals'); setNavigation(false); setSelected(undefined); setFieldNames(undefined); setNotice(''); setError('') }}>Approvals</button></li>}
+        {capabilities?.fileEncryption && client.encryptFiles && client.decryptFiles && <li><button className={section === 'files' ? 'menu-active' : ''} aria-current={section === 'files' ? 'page' : undefined} disabled={!!busy} onClick={() => { setSection('files'); setNavigation(false); setSelected(undefined); setFieldNames(undefined); setNotice(''); setError('') }}>File encryption</button></li>}
       </ul></nav>
       <div className="border-t border-base-300 mt-6 pt-6 space-y-4">
         <label className="flex items-center justify-between gap-4" htmlFor="theme">Appearance<select id="theme" className="select select-sm w-32" value={theme} onChange={event => setTheme(event.target.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
@@ -163,18 +166,21 @@ export function App({ client }: { client: VaultClient }) {
     <div className="w-full max-w-6xl mx-auto flex flex-col flex-1 min-h-0">
       <main id="vault-main" className="p-4 md:p-8 min-w-0 min-h-0 flex-1 flex flex-col overflow-y-auto">
         <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
-          <div><h1 className="text-2xl font-semibold tracking-tight">{section === 'approvals' ? 'Approvals' : filters.find(([kind]) => kind === filter)?.[1]}</h1><p className="text-sm opacity-60">{section === 'approvals' ? 'Review requests without leaving your vault.' : 'Passwords and secrets, together.'}</p></div>
-          <div className="join">
+          <div><h1 className="text-2xl font-semibold tracking-tight">{section === 'files' ? 'File encryption' : section === 'approvals' ? 'Approvals' : filters.find(([kind]) => kind === filter)?.[1]}</h1><p className="text-sm opacity-60">{section === 'files' ? 'Local files. Encrypted archives. Pixel approved.' : section === 'approvals' ? 'Review requests without leaving your vault.' : 'Passwords and secrets, together.'}</p></div>
+          {section !== 'files' && <div className="join">
             <button className="btn join-item" disabled={!!busy} onClick={() => { if (section === 'approvals') { void perform('Loading requests…', () => client.listApprovals!(), setRequests) } else load() }}>{section === 'approvals' ? 'Refresh requests' : entries ? 'Refresh' : 'Load vault'}</button>
             {section === 'vault' && capabilities?.manage && <button className="btn btn-primary join-item" disabled={!!busy} onClick={() => { locked.current = false; setEditor({}) }}>New entry</button>}
-          </div>
+          </div>}
         </div>
         <div aria-live="polite" aria-atomic="true" className="space-y-3 mb-4">
           {busy && <div className="alert alert-info"><span className="loading loading-spinner loading-sm" /><span>{busy}</span><button className="btn btn-sm btn-ghost" onClick={cancel}>Cancel</button></div>}
           {notice && <div className="alert alert-soft" role="status">{notice}</div>}
         </div>
         {error && <div className="alert alert-error mb-4" role="alert">{error}</div>}
-        {section === 'approvals' ? <section aria-label="Pending approvals" className="space-y-3">
+        {section === 'files' ? capabilities?.fileEncryption && client.encryptFiles && client.decryptFiles ? <FileEncryption busy={!!busy}
+          onEncrypt={options => { void perform('Approve the archive key on your Pixel, then wait for encryption…', () => client.encryptFiles!(options), () => setEntries(undefined), result => `Archive encrypted. Vault key ID: ${result.keyId}. Keep this key; originals were not removed.`) }}
+          onDecrypt={options => { void perform('Approve decryption on your Pixel, then wait for extraction…', () => client.decryptFiles!(options), () => undefined, 'Archive decrypted into the new folder. Extracted files remain plaintext until you clean them up.') }}
+        /> : <p className="text-sm opacity-70">Open a fresh desktop launch link to use file encryption.</p> : section === 'approvals' ? <section aria-label="Pending approvals" className="space-y-3">
           <p className="text-sm opacity-60">Approve only requests you initiated. Biometric confirmation stays on your Pixel.</p>
           {requests === undefined ? <div className="card bg-base-100 border border-base-300 p-8 text-center">Refresh requests to check for pending approvals.</div> : requests.length === 0 ? <div className="card bg-base-100 border border-base-300 p-8 text-center">No pending requests.</div> : requests.map(request => <article key={request.id} className="card bg-base-100 border border-base-300"><div className="card-body">
             <span className="text-xs uppercase tracking-wide opacity-60">{request.kind.replaceAll('_', ' ')}</span><h2 className="card-title break-secret">{request.resource}</h2><p className="text-sm break-secret">{request.source}</p>{request.message && <p className="text-sm opacity-70 break-secret">{request.message}</p>}
@@ -210,6 +216,7 @@ export function App({ client }: { client: VaultClient }) {
             <div className="card-body gap-5">
               <button className="btn btn-ghost btn-sm self-start lg:hidden" disabled={!!busy} onClick={() => window.history.back()}>Back to entries</button>
               <div><span className="badge badge-soft mb-3">{kindLabels[selected.kind]}</span><h2 className="card-title text-xl break-secret">{selected.resource}</h2><p className="text-sm opacity-60 break-secret mt-1">{selected.account || 'No account label'}</p></div>
+              {archiveKey && <p role="note" className="alert alert-warning text-sm">This key protects an encrypted archive. Editing is disabled. Deleting it can permanently prevent decryption. Key ID: {selected.credential_id}</p>}
               <div className="alert alert-soft text-sm">{capabilities?.nativeCopy ? 'Authenticate to fetch the encrypted package, then authenticate to decrypt and copy. Values stay outside the web renderer.' : 'Copy requests approval on your Pixel. Only the selected field is returned to this browser.'}</div>
               {!names ? <div className="space-y-3"><p className="text-sm opacity-70">Field names are encrypted too. Approve discovery to list them; copying a value requires a fresh approval.</p><button className="btn btn-outline" disabled={!!busy} onClick={() => { void perform('Approve field discovery on your Pixel…', () => client.discoverFields(selected.credential_id), setFieldNames) }}>Discover fields</button></div> : <ul className="list">
                 {names.map(field => <li key={field} className="list-row px-0"><div className="list-col-grow min-w-0"><p className="text-sm font-medium break-secret">{field}</p><p className="font-mono tracking-widest opacity-45" aria-label="Value hidden">••••••••••••</p></div><button className="btn btn-outline btn-sm" disabled={!!busy} aria-label={`Copy ${field}`} onClick={() => { void perform(`Approve copying ${field} on your Pixel…`, () => client.copyField(selected.credential_id, field), () => undefined, `${field} copied. Clipboard contents may be accessible to other applications.`) }}>Copy</button></li>)}
@@ -217,7 +224,7 @@ export function App({ client }: { client: VaultClient }) {
               {selected.updated_at && <p className="text-xs opacity-60">Updated {new Date(selected.updated_at).toLocaleString()}</p>}
               <div className="divider my-0" />
               {capabilities?.manage ? <div className="flex justify-between gap-3">
-                <button className="btn btn-outline" disabled={!!busy} onClick={() => { void perform('Approve loading fields for editing on your Pixel…', () => client.editFields(selected.credential_id), fields => { locked.current = false; setEditor({ id: selected.credential_id, initial: { kind: selected.kind, resource: selected.resource, account: selected.account, fields } }) }) }}>Edit entry</button>
+                {!archiveKey && <button className="btn btn-outline" disabled={!!busy} onClick={() => { void perform('Approve loading fields for editing on your Pixel…', () => client.editFields(selected.credential_id), fields => { locked.current = false; setEditor({ id: selected.credential_id, initial: { kind: selected.kind, resource: selected.resource, account: selected.account, fields } }) }) }}>Edit entry</button>}
                 <button className="btn btn-ghost text-error" disabled={!!busy} onClick={() => setDeleting(true)}>Delete</button>
               </div> : <p className="text-sm opacity-60">Read-only on Android. Add or edit entries in your desktop vault.</p>}
             </div>
@@ -226,6 +233,6 @@ export function App({ client }: { client: VaultClient }) {
       </main>
     </div>
     {editor && <Editor client={client} initial={editor.initial} editing={!!editor.id} onClose={cancel} onSave={save} />}
-    {deleting && selected && <Modal title="Delete entry?" onClose={cancel}><p className="break-secret">Delete {selected.resource}{selected.account ? ` (${selected.account})` : ''}? This cannot be undone and requires Pixel approval.</p><div className="modal-action"><button className="btn" onClick={cancel}>Keep entry</button><button className="btn btn-error" disabled={!!busy} onClick={() => { void perform('Approve deletion on your Pixel…', async () => { await client.delete(selected.credential_id); return client.listEntries() }, list => { setEntries(list); setSelected(undefined); setDeleting(false) }, 'Entry deleted.') }}>Approve deletion</button></div></Modal>}
+    {deleting && selected && <Modal title="Delete entry?" onClose={cancel}><p className="break-secret">Delete {selected.resource}{selected.account ? ` (${selected.account})` : ''}? This cannot be undone and requires Pixel approval.{archiveKey && ' This is an archive encryption key. Deleting it may permanently destroy access to every archive using it.'}</p><div className="modal-action"><button className="btn" onClick={cancel}>Keep entry</button><button className="btn btn-error" disabled={!!busy} onClick={() => { void perform('Approve deletion on your Pixel…', async () => { await client.delete(selected.credential_id); return client.listEntries() }, list => { setEntries(list); setSelected(undefined); setDeleting(false) }, 'Entry deleted.') }}>Approve deletion</button></div></Modal>}
   </div>
 }

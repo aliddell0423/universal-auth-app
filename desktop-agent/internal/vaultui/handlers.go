@@ -26,10 +26,11 @@ type entry struct {
 }
 
 type statusResponse struct {
-	Manage     bool   `json:"manage"`
-	Generate   bool   `json:"generate"`
-	NativeCopy bool   `json:"nativeCopy"`
-	CSRFToken  string `json:"csrfToken"`
+	FileEncryption bool   `json:"fileEncryption"`
+	Manage         bool   `json:"manage"`
+	Generate       bool   `json:"generate"`
+	NativeCopy     bool   `json:"nativeCopy"`
+	CSRFToken      string `json:"csrfToken"`
 }
 
 type idRequest struct {
@@ -99,7 +100,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, _ *call) 
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, c *call) {
-	writeJSON(w, http.StatusOK, statusResponse{Manage: true, Generate: true, NativeCopy: false, CSRFToken: c.sess.csrf})
+	writeJSON(w, http.StatusOK, statusResponse{FileEncryption: true, Manage: true, Generate: true, NativeCopy: false, CSRFToken: c.sess.csrf})
 }
 
 func (s *Server) handleEntries(w http.ResponseWriter, r *http.Request, c *call) {
@@ -219,6 +220,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, c *call) {
 		s.fail(w, r, c, "create", err)
 		return
 	}
+	if strings.HasPrefix(resource, archiveResourcePrefix) {
+		s.fail(w, r, c, "create", invalid("resource is reserved for file encryption"))
+		return
+	}
 	account, err := cleanLabel(req.Account, maxAccountLen, "account")
 	if err != nil {
 		s.fail(w, r, c, "create", err)
@@ -271,11 +276,19 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	kind := kindOf(meta.Kind)
+	if strings.HasPrefix(meta.Resource, archiveResourcePrefix) {
+		s.fail(w, r, c, "update", invalid("file encryption keys cannot be edited"))
+		return
+	}
 	resource := ""
 	target := meta.Resource
 	if strings.TrimSpace(req.Resource) != "" {
 		if resource, err = normalizeResource(kind, req.Resource); err != nil {
 			s.fail(w, r, c, "update", err)
+			return
+		}
+		if strings.HasPrefix(resource, archiveResourcePrefix) {
+			s.fail(w, r, c, "update", invalid("resource is reserved for file encryption"))
 			return
 		}
 		target = resource

@@ -74,11 +74,12 @@ type session struct {
 }
 
 type route struct {
-	method    string
-	auth      bool
-	sensitive bool
-	limit     int64
-	handle    func(http.ResponseWriter, *http.Request, *call)
+	method      string
+	auth        bool
+	sensitive   bool
+	limit       int64
+	longRunning bool
+	handle      func(http.ResponseWriter, *http.Request, *call)
 }
 
 type call struct {
@@ -132,17 +133,19 @@ func New(cfg Config) (*Server, error) {
 		s.opTimeout = 150 * time.Second
 	}
 	s.routes = map[string]route{
-		"/api/session":  {method: http.MethodPost, limit: smallBody, handle: s.handleSession},
-		"/api/status":   {method: http.MethodGet, auth: true, handle: s.handleStatus},
-		"/api/entries":  {method: http.MethodGet, auth: true, handle: s.handleEntries},
-		"/api/fields":   {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleFields},
-		"/api/copy":     {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleCopy},
-		"/api/edit":     {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleEdit},
-		"/api/create":   {method: http.MethodPost, auth: true, sensitive: true, limit: largeBody, handle: s.handleCreate},
-		"/api/update":   {method: http.MethodPost, auth: true, sensitive: true, limit: largeBody, handle: s.handleUpdate},
-		"/api/delete":   {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleDelete},
-		"/api/generate": {method: http.MethodPost, auth: true, limit: smallBody, handle: s.handleGenerate},
-		"/api/lock":     {method: http.MethodPost, auth: true, limit: smallBody, handle: s.handleLock},
+		"/api/files/encrypt": {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, longRunning: true, handle: s.handleFileEncrypt},
+		"/api/files/decrypt": {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, longRunning: true, handle: s.handleFileDecrypt},
+		"/api/session":       {method: http.MethodPost, limit: smallBody, handle: s.handleSession},
+		"/api/status":        {method: http.MethodGet, auth: true, handle: s.handleStatus},
+		"/api/entries":       {method: http.MethodGet, auth: true, handle: s.handleEntries},
+		"/api/fields":        {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleFields},
+		"/api/copy":          {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleCopy},
+		"/api/edit":          {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleEdit},
+		"/api/create":        {method: http.MethodPost, auth: true, sensitive: true, limit: largeBody, handle: s.handleCreate},
+		"/api/update":        {method: http.MethodPost, auth: true, sensitive: true, limit: largeBody, handle: s.handleUpdate},
+		"/api/delete":        {method: http.MethodPost, auth: true, sensitive: true, limit: smallBody, handle: s.handleDelete},
+		"/api/generate":      {method: http.MethodPost, auth: true, limit: smallBody, handle: s.handleGenerate},
+		"/api/lock":          {method: http.MethodPost, auth: true, limit: smallBody, handle: s.handleLock},
 	}
 	return s, nil
 }
@@ -173,7 +176,7 @@ func (s *Server) HTTPServer() *http.Server {
 	return &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      s.opTimeout + 30*time.Second,
+		WriteTimeout:      0,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
@@ -257,7 +260,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), s.opTimeout)
+		ctx := r.Context()
+		var cancel context.CancelFunc
+		if rt.longRunning {
+			ctx, cancel = context.WithCancel(ctx)
+		} else {
+			ctx, cancel = context.WithTimeout(ctx, s.opTimeout)
+		}
 		defer cancel()
 		stop := context.AfterFunc(sess.ctx, cancel)
 		defer stop()
