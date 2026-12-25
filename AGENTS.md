@@ -1,5 +1,7 @@
 # Agent notes
 
+- On every piece of work in this repository, read and follow `agents/README.md`.
+
 - Verify everything: `./scripts/verify-all.sh` (shared UI install/typecheck/lint/tests/build and Go asset staging, fixture sync, Go test + vet for `auth-broker`, `vault-service`, `desktop-agent`, Android unit tests and debug build).
 - Shared vault UI: `cd vault-ui && npm ci && npm run build`. Browser tests: `npx playwright install chromium && npm run test:browser` (synthetic data only). Use Node 22.13+ for all tooling; the older system Node may warn about ESLint dependency engines.
 - Desktop vault: `bash desktop-agent/scripts/stage-vault-ui.sh`, then `cd desktop-agent && go build ./cmd/ua-vault-ui && ./ua-vault-ui` in a terminal. Open its single-use launch link; Enter issues another. Vite development mode alone has no vault backend and must not proxy production tokens.
