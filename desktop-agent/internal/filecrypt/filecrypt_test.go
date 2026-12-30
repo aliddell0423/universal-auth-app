@@ -840,7 +840,7 @@ func TestLimits(t *testing.T) {
 	}
 	small = defaultLimits
 	small.maxEntries = 2
-	if err := encrypt(ctx, src, filepath.Join(dir, "o4"), "k", key, small); !errors.Is(err, ErrLimitExceeded) {
+	if err := encrypt(ctx, src, filepath.Join(dir, "o4"), "k", key, small, false); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("encrypt entries: %v", err)
 	}
 	assertEntries(t, dir, "src", "src.enc")

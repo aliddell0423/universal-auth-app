@@ -157,6 +157,7 @@ func Run(ctx context.Context, opts Options) *Report {
 
 	r.runIdentityAndRegistration(ctx, opts, cfg, cfgPath, brokerClient)
 	r.runNativeHost(opts)
+	r.runDesktopIntegration(opts)
 	r.runPixelPairing(ctx, opts, cfg, cfgPath, brokerClient)
 
 	return r.finish()

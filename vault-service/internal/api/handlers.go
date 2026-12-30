@@ -65,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/credentials/exists", s.handleExists)
 	mux.HandleFunc("/v1/credentials/package", s.handlePackage)
 	mux.HandleFunc("/v1/credentials/", s.handleCredentialByID)
+	mux.HandleFunc("/v1/archive-hashes", s.handleArchiveHashes)
+	mux.HandleFunc("/v1/archive-hashes/", s.handleArchiveHashByValue)
 	desktop := s.authMiddleware(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Mobile requests never enter the desktop mux, even when malformed.

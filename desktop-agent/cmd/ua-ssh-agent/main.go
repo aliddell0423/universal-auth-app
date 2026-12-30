@@ -11,10 +11,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -46,7 +44,7 @@ func main() {
 func run() error {
 	var names nameFlags
 	flag.Var(&names, "name", "ssh_key secret name to load (repeatable; default: every ssh_key in the vault)")
-	socket := flag.String("socket", defaultSocket(), "unix socket path to listen on")
+	socket := flag.String("socket", sshagent.DefaultEndpoint(), "agent socket or Windows named pipe")
 	timeout := flag.Duration("timeout", 90*time.Second, "Pixel approval timeout per key")
 	flag.Parse()
 
@@ -80,12 +78,10 @@ func run() error {
 		return errors.New("no ssh_key secrets found; add one with 'vaultctl add --kind ssh_key --name ssh/<name> --field-file private_key=PATH'")
 	}
 
-	// Claim the socket before asking for approvals so a bad path fails fast.
-	ln, err := listen(*socket)
+	ln, err := sshagent.Listen(*socket)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(*socket)
 	defer ln.Close()
 
 	cache, err := sshagent.LoadPublicKeyCache(config.SSHPublicKeysPath())
@@ -108,7 +104,6 @@ func run() error {
 	for _, res := range resources {
 		blob, comment, ok := cache.Blob(res)
 		if !ok {
-			// The public key is only known after one release.
 			fmt.Fprintf(os.Stderr, "No cached public key for %s: approve one release on the Pixel to learn it...\n", res)
 			id, err := loadKey(vaultClient, brokerClient, ident, cfg.TrustedDevice.VaultKeyID, res, *timeout)
 			if err != nil {
@@ -141,19 +136,9 @@ func run() error {
 	defer stop()
 
 	fmt.Fprintf(os.Stderr, "Offering %d key(s) on %s; each use needs a Pixel approval.\n", len(ids), *socket)
-	fmt.Printf("SSH_AUTH_SOCK=%s; export SSH_AUTH_SOCK;\n", *socket)
 	return srv.Serve(ctx, ln)
 }
 
-func defaultSocket() string {
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
-		return filepath.Join(dir, "ua-ssh-agent.sock")
-	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("ua-ssh-agent-%d.sock", os.Getuid()))
-}
-
-// resolveNames returns the normalized ssh_key resources to load: the names
-// given on the command line, or every ssh_key in the vault when none are.
 func resolveNames(vaultClient *vault.Client, names []string) ([]string, error) {
 	if len(names) > 0 {
 		out := make([]string, 0, len(names))
@@ -198,25 +183,4 @@ func loadKey(vaultClient *vault.Client, brokerClient *broker.Client, ident *iden
 		return sshagent.Identity{}, err
 	}
 	return sshagent.IdentityFromFields(resource, result.Fields)
-}
-
-// listen creates the agent socket with owner-only permissions, replacing a
-// stale socket left by a previous run but refusing to displace a live agent.
-func listen(path string) (net.Listener, error) {
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return nil, fmt.Errorf("%s exists and is not a socket", path)
-		}
-		if conn, err := net.DialTimeout("unix", path, time.Second); err == nil {
-			conn.Close()
-			return nil, fmt.Errorf("an agent is already listening on %s", path)
-		}
-		if err := os.Remove(path); err != nil {
-			return nil, err
-		}
-	}
-	old := syscall.Umask(0o177)
-	ln, err := net.Listen("unix", path)
-	syscall.Umask(old)
-	return ln, err
 }

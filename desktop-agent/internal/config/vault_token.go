@@ -28,9 +28,8 @@ func LoadVaultToken() (string, error) {
 	}
 	info, err := os.Stat(p)
 	if err == nil {
-		mode := info.Mode().Perm()
-		if mode&0077 != 0 {
-			return "", fmt.Errorf("vault token file %s has overly permissive mode %o", p, mode)
+		if tokenFileTooOpen(info) {
+			return "", fmt.Errorf("vault token file %s has overly permissive mode %o", p, info.Mode().Perm())
 		}
 	}
 	return strings.TrimSpace(string(data)), nil

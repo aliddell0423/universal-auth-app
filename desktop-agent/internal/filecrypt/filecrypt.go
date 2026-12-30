@@ -69,7 +69,13 @@ var defaultLimits = limits{
 }
 
 func Encrypt(ctx context.Context, source, destination, keyID string, key []byte) error {
-	return encrypt(ctx, source, destination, keyID, key, defaultLimits)
+	return encrypt(ctx, source, destination, keyID, key, defaultLimits, false)
+}
+
+// EncryptReplace writes a new archive over an existing destination file.
+// Save-back of a mounted folder uses this so the opened archive is replaced.
+func EncryptReplace(ctx context.Context, source, destination, keyID string, key []byte) error {
+	return encrypt(ctx, source, destination, keyID, key, defaultLimits, true)
 }
 
 func Decrypt(ctx context.Context, source, destination string, key []byte) error {
@@ -240,7 +246,7 @@ func openRegularFile(p string) (*os.File, error) {
 	return f, nil
 }
 
-func encrypt(ctx context.Context, source, destination, keyID string, key []byte, lim limits) (retErr error) {
+func encrypt(ctx context.Context, source, destination, keyID string, key []byte, lim limits, replace bool) (retErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -268,7 +274,15 @@ func encrypt(ctx context.Context, source, destination, keyID string, key []byte,
 	if err := validateComponent(filepath.Base(srcAbs)); err != nil {
 		return err
 	}
-	if err := ensureAbsent(dstAbs); err != nil {
+	if replace {
+		infoDst, err := os.Lstat(dstAbs)
+		if err != nil {
+			return err
+		}
+		if !infoDst.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s", ErrUnsupportedFileType, dstAbs)
+		}
+	} else if err := ensureAbsent(dstAbs); err != nil {
 		return err
 	}
 	dstParent, err := ensureParentDir(dstAbs)
@@ -333,7 +347,11 @@ func encrypt(ctx context.Context, source, destination, keyID string, key []byte,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := publishNoReplace(tmpName, dstAbs, false); err != nil {
+	if replace {
+		if err := renameReplace(tmpName, dstAbs); err != nil {
+			return err
+		}
+	} else if err := publishNoReplace(tmpName, dstAbs, false); err != nil {
 		return err
 	}
 	published = true

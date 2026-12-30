@@ -64,7 +64,7 @@ describe('App', () => {
     await screen.findByText(/Archive encrypted/)
     click(screen.getByRole('button', { name: 'Decrypt' }))
     change(screen.getByLabelText('Encrypted archive file'), '/home/alice/backup.uaf')
-    change(screen.getByLabelText('New extraction folder path'), '/home/alice/opened')
+    change(screen.getByLabelText('New folder path'), '/home/alice/opened')
     click(screen.getByRole('checkbox'))
     click(screen.getByRole('button', { name: 'Approve and decrypt' }))
     await waitFor(() => expect(client.decryptFiles).toHaveBeenCalledWith({ source: '/home/alice/backup.uaf', destination: '/home/alice/opened' }))

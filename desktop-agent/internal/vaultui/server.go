@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aliddell0423/universal-auth-app/desktop-agent/internal/archivemount"
 )
 
 const (
@@ -61,6 +63,7 @@ type Server struct {
 	launchExpires  time.Time
 	launchFailures int
 	sess           *session
+	mounts         archivemount.Manager
 }
 
 type session struct {
@@ -166,6 +169,7 @@ func (s *Server) IssueLaunch() (string, error) {
 }
 
 func (s *Server) Close() {
+	_ = s.mounts.SaveAll()
 	s.mu.Lock()
 	s.launchHash = nil
 	s.endLocked()
@@ -281,18 +285,30 @@ func (s *Server) authenticate(r *http.Request) *session {
 		return nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	sess := s.sess
 	if sess == nil || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(sess.token)) != 1 {
+		s.mu.Unlock()
 		return nil
 	}
 	now := s.now()
-	if now.Sub(sess.seen) > s.idle || now.Sub(sess.created) > s.maxSession {
-		s.endLocked()
+	expired := now.Sub(sess.seen) > s.idle || now.Sub(sess.created) > s.maxSession
+	if !expired {
+		sess.seen = now
+		s.mu.Unlock()
+		return sess
+	}
+	s.mu.Unlock()
+	// Idle or max-session expiry is a vault lock: save mount edits first.
+	if err := s.mounts.SaveAll(); err != nil {
+		s.logf("mounted folder save failed: %v", err)
 		return nil
 	}
-	sess.seen = now
-	return sess
+	s.mu.Lock()
+	if s.sess == sess {
+		s.endLocked()
+	}
+	s.mu.Unlock()
+	return nil
 }
 
 func validCSRF(sess *session, r *http.Request) bool {
