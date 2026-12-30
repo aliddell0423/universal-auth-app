@@ -30,13 +30,13 @@ func DefaultPath() string {
 	if p := os.Getenv("UNIVERSAL_AUTH_CONFIG"); p != "" {
 		return p
 	}
-	home := os.Getenv("HOME")
-	if home == "" {
-		u, err := userHome()
-		if err != nil {
+	home, err := userHome()
+	if err != nil {
+		if h := os.Getenv("HOME"); h != "" {
+			home = h
+		} else {
 			panic(fmt.Sprintf("cannot determine home directory: %v", err))
 		}
-		home = u
 	}
 	return filepath.Join(home, ".config", "universal-auth", "config.json")
 }

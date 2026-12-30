@@ -14,8 +14,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -36,9 +36,8 @@ func startTestAgent(t *testing.T, ids []Identity) (addr string, cleanup func()) 
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	dir := t.TempDir()
-	addr = filepath.Join(dir, "agent.sock")
-	ln, err := net.Listen("unix", addr)
+	addr = testAgentAddr(t)
+	ln, err := Listen(addr)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
@@ -53,7 +52,7 @@ func startTestAgent(t *testing.T, ids []Identity) (addr string, cleanup func()) 
 
 func dialAgent(t *testing.T, addr string) agent.ExtendedAgent {
 	t.Helper()
-	conn, err := net.DialTimeout("unix", addr, 2*time.Second)
+	conn, err := dialTestAgent(addr)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -209,7 +208,7 @@ func TestRSASHA2Flag(t *testing.T) {
 	_ = sig
 
 	// Sign again with explicit SHA2-512 flag via raw protocol.
-	conn, err := net.Dial("unix", addr)
+	conn, err := dialTestAgent(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +248,7 @@ func TestSignUnknownKeyFails(t *testing.T) {
 	defer cleanup()
 
 	// Forge a key not in the agent via a raw sign request.
-	conn, err := net.Dial("unix", addr)
+	conn, err := dialTestAgent(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +277,7 @@ func TestRemoveAll(t *testing.T) {
 	addr, cleanup := startTestAgent(t, ids)
 	defer cleanup()
 
-	conn, err := net.Dial("unix", addr)
+	conn, err := dialTestAgent(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +407,11 @@ func TestPublicKeyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil {
+		t.Fatalf("cache file: %v / %v", err, info)
+	}
+	// Windows reports 0666 for a normal user file; Unix mode bits are not the ACL.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("cache file: %v / %v", err, info)
 	}
 	reloaded, err := LoadPublicKeyCache(path)

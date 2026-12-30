@@ -358,6 +358,10 @@ func (s *Server) handleLock(w http.ResponseWriter, r *http.Request, c *call) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if err := s.mounts.SaveAll(); err != nil {
+		writeError(w, http.StatusBadGateway, "file_save_failed", "Mounted folder edits could not be saved back into the archive.")
+		return
+	}
 	s.endSession(c.sess)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, empty{})

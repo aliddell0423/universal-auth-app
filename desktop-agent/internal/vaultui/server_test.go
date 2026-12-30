@@ -41,6 +41,7 @@ type fakeBackend struct {
 	updated    []map[string]string
 	updateArgs []string
 	deleted    []string
+	hashes     map[string]string
 }
 
 func newFake() *fakeBackend {
@@ -108,6 +109,31 @@ func (f *fakeBackend) Update(ctx context.Context, id, resource, account string, 
 	f.updated = append(f.updated, maps.Clone(fields))
 	f.updateArgs = append(f.updateArgs, id, resource, account)
 	return nil
+}
+
+func (f *fakeBackend) PutArchiveHash(ctx context.Context, credentialID, fileHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hashes == nil {
+		f.hashes = map[string]string{}
+	}
+	for h, id := range f.hashes {
+		if id == credentialID {
+			delete(f.hashes, h)
+		}
+	}
+	f.hashes[fileHash] = credentialID
+	return nil
+}
+
+func (f *fakeBackend) LookupArchiveHash(ctx context.Context, fileHash string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, ok := f.hashes[fileHash]
+	if !ok {
+		return "", vault.ErrNotFound
+	}
+	return id, nil
 }
 
 func (f *fakeBackend) Delete(ctx context.Context, id string) error {

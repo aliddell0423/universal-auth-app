@@ -63,7 +63,10 @@ jobs:
           cache-dependency-path: desktop-agent/go.sum
       - name: Verify Windows archive encryption
         working-directory: desktop-agent
-        run: go test -race ./internal/filecrypt
+        run: go test -race ./internal/filecrypt ./internal/archivemount ./internal/sshagent ./internal/config
+      - name: Build Windows desktop helpers
+        working-directory: desktop-agent
+        run: go build ./cmd/ua-ssh-agent ./cmd/ua-file-action ./cmd/ua-vault-ui ./cmd/vaultctl
 
   images:
     runs-on: ubuntu-latest

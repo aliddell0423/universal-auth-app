@@ -23,6 +23,10 @@ func renameNoReplace(src, dst string) error {
 	return &os.LinkError{Op: "rename", Old: src, New: dst, Err: err}
 }
 
+func renameReplace(src, dst string) error {
+	return os.Rename(src, dst)
+}
+
 func syncDir(dir string) {
 	d, err := os.Open(dir)
 	if err != nil {

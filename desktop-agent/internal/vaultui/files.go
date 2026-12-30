@@ -1,6 +1,7 @@
 package vaultui
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -11,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/aliddell0423/universal-auth-app/desktop-agent/internal/archivemount"
 	"github.com/aliddell0423/universal-auth-app/desktop-agent/internal/filecrypt"
+	"github.com/aliddell0423/universal-auth-app/desktop-agent/internal/vault"
 	"github.com/aliddell0423/universal-auth-app/desktop-agent/internal/vaultcrypto"
 )
 
@@ -138,6 +141,9 @@ func (s *Server) handleFileEncrypt(w http.ResponseWriter, r *http.Request, c *ca
 		fail()
 		return
 	}
+	if hash, err := filecrypt.HashFile(req.Destination); err == nil {
+		_ = s.backend.PutArchiveHash(c.ctx, id, hash)
+	}
 	writeJSON(w, http.StatusOK, struct {
 		KeyID string `json:"keyId"`
 	}{id})
@@ -153,10 +159,23 @@ func (s *Server) handleFileDecrypt(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, 400, "invalid_archive", "Choose a regular encrypted archive file.")
 		return
 	}
-	id, err := filecrypt.ReadKeyID(req.Source)
-	if err != nil || !validID(id) {
+	headerID, err := filecrypt.ReadKeyID(req.Source)
+	if err != nil || !validID(headerID) {
 		writeError(w, 400, "invalid_archive", "The source is not a supported encrypted archive.")
 		return
+	}
+	id := headerID
+	if hash, err := filecrypt.HashFile(req.Source); err == nil {
+		if mapped, lookupErr := s.backend.LookupArchiveHash(c.ctx, hash); lookupErr == nil && validID(mapped) {
+			if mapped != headerID {
+				writeError(w, 400, "invalid_key", "The archive hash does not match the key id in the archive header.")
+				return
+			}
+			id = mapped
+		} else if lookupErr != nil && !errors.Is(lookupErr, vault.ErrNotFound) {
+			s.fail(w, r, c, "file_decrypt", lookupErr)
+			return
+		}
 	}
 	meta, err := s.lookup(c.ctx, id)
 	if err != nil {
@@ -180,9 +199,33 @@ func (s *Server) handleFileDecrypt(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, 400, "invalid_key", "The released entry is not a supported file encryption key.")
 		return
 	}
+	_, isDir, err := filecrypt.InspectRoot(c.ctx, req.Source, key)
+	if err != nil {
+		writeError(w, 400, "file_decryption_failed", "Decryption did not complete. Check the archive integrity, Pixel approval, and local paths; use a destination that does not exist.")
+		return
+	}
+	if isDir {
+		sess, err := archivemount.MountFolder(c.ctx, req.Source, req.Destination, id, key)
+		if err != nil {
+			writeError(w, 400, "file_decryption_failed", "The folder could not be mounted. Check FUSE or the Windows mount support, archive integrity, and the new destination path.")
+			return
+		}
+		sess.OnSaved = func(_, keyID, hash string) {
+			_ = s.backend.PutArchiveHash(context.Background(), keyID, hash)
+		}
+		s.mounts.Add(sess)
+		if hash, err := filecrypt.HashFile(req.Source); err == nil {
+			_ = s.backend.PutArchiveHash(c.ctx, id, hash)
+		}
+		writeJSON(w, http.StatusOK, empty{})
+		return
+	}
 	if err := filecrypt.Decrypt(c.ctx, req.Source, req.Destination, key); err != nil {
 		writeError(w, 400, "file_decryption_failed", "Decryption did not complete. Check the archive integrity, Pixel approval, and local paths; use a destination that does not exist.")
 		return
+	}
+	if hash, err := filecrypt.HashFile(req.Source); err == nil {
+		_ = s.backend.PutArchiveHash(c.ctx, id, hash)
 	}
 	writeJSON(w, http.StatusOK, empty{})
 }

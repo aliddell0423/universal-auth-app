@@ -195,6 +195,46 @@ func (c *Client) ReplacePackage(ctx context.Context, id string, pkg *vaultcrypto
 	return nil
 }
 
+// PutArchiveHash stores the vault pair between an encryption-key credential
+// and the SHA-256 hash of the encrypted archive file.
+func (c *Client) PutArchiveHash(ctx context.Context, credentialID, fileHash, traceID string) error {
+	body, err := json.Marshal(map[string]string{"credential_id": credentialID, "file_hash": fileHash})
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPut, "/v1/archive-hashes", body, traceID)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return apierror.FromResponse(resp, "vault.archive_hash", "UA-VAULT-005")
+	}
+	return nil
+}
+
+// LookupArchiveHash returns the credential id stored for an encrypted-file hash.
+func (c *Client) LookupArchiveHash(ctx context.Context, fileHash, traceID string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/v1/archive-hashes/"+url.PathEscape(fileHash), nil, traceID)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", ErrNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", apierror.FromResponse(resp, "vault.archive_hash", "UA-VAULT-004")
+	}
+	var out struct {
+		CredentialID string `json:"credential_id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.CredentialID, nil
+}
+
 // DeletePackage removes credential id. approval is the Pixel-approved
 // vault_write request authorising the delete.
 func (c *Client) DeletePackage(ctx context.Context, id string, approval *broker.Request, traceID string) error {

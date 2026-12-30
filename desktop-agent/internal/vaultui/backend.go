@@ -17,6 +17,8 @@ type Backend interface {
 	Create(ctx context.Context, kind, resource, account string, fields map[string]string) (*vaultcrypto.Package, error)
 	Update(ctx context.Context, id, resource, account string, fields map[string]string) error
 	Delete(ctx context.Context, id string) error
+	PutArchiveHash(ctx context.Context, credentialID, fileHash string) error
+	LookupArchiveHash(ctx context.Context, fileHash string) (string, error)
 }
 
 type ServiceBackend struct {
@@ -61,6 +63,14 @@ func (b *ServiceBackend) Update(ctx context.Context, id, resource, account strin
 
 func (b *ServiceBackend) Delete(ctx context.Context, id string) error {
 	return b.Service.Delete(ctx, id, newTraceID())
+}
+
+func (b *ServiceBackend) PutArchiveHash(ctx context.Context, credentialID, fileHash string) error {
+	return b.Service.Vault.PutArchiveHash(ctx, credentialID, fileHash, newTraceID())
+}
+
+func (b *ServiceBackend) LookupArchiveHash(ctx context.Context, fileHash string) (string, error) {
+	return b.Service.Vault.LookupArchiveHash(ctx, fileHash, newTraceID())
 }
 
 func (b *ServiceBackend) cacheSSH(resource string, fields map[string]string) {

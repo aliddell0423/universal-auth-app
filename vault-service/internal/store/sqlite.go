@@ -23,7 +23,7 @@ var (
 	ErrAmbiguous          = errors.New("multiple credentials match resource; specify kind or account")
 	ErrApprovalReused     = errors.New("write approval has already been used")
 	ErrIncompatibleSchema = errors.New("UA-VAULT-001: vault database schema is incompatible with this version; run 'authctl doctor' for repair instructions")
-	currentSchemaVersion  = 4
+	currentSchemaVersion  = 5
 	v2Columns             = []string{
 		"id", "origin", "ciphertext", "cipher_nonce", "wrapped_dek",
 		"wrap_nonce", "wrap_ephemeral_public_key", "pixel_vault_key_id",
@@ -115,13 +115,21 @@ func applyMigrations(db *sql.DB) (bool, error) {
 		}
 		_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", currentSchemaVersion))
 		return false, err
+	case ver == 4:
+		return migrateV4ToV5(db)
 	case ver == 3:
-		return migrateV3ToV4(db)
+		if incompat, err := migrateV3ToV4(db); err != nil || incompat {
+			return incompat, err
+		}
+		return migrateV4ToV5(db)
 	case ver == 2:
 		if incompat, err := migrateV2ToV3(db); err != nil || incompat {
 			return incompat, err
 		}
-		return migrateV3ToV4(db)
+		if incompat, err := migrateV3ToV4(db); err != nil || incompat {
+			return incompat, err
+		}
+		return migrateV4ToV5(db)
 	case ver > currentSchemaVersion:
 		return true, nil
 	default:
@@ -135,9 +143,16 @@ func applyMigrations(db *sql.DB) (bool, error) {
 			if incompat, err := migrateV2ToV3(db); err != nil || incompat {
 				return incompat, err
 			}
-			return migrateV3ToV4(db)
+			if incompat, err := migrateV3ToV4(db); err != nil || incompat {
+				return incompat, err
+			}
+			return migrateV4ToV5(db)
 		}
-		return handleLegacy(db)
+		incompat, err := handleLegacy(db)
+		if err != nil || incompat {
+			return incompat, err
+		}
+		return migrateV4ToV5(db)
 	}
 }
 
@@ -245,10 +260,29 @@ func migrateV3ToV4(db *sql.DB) (bool, error) {
 	if _, err := db.Exec(usedApprovalsDDL); err != nil {
 		return false, err
 	}
+	if err := recordMigration(db, 4); err != nil {
+		return false, err
+	}
+	_, err = db.Exec("PRAGMA user_version = 4")
+	return false, err
+}
+
+const archiveHashesDDL = `CREATE TABLE IF NOT EXISTS archive_hashes (
+	file_hash TEXT PRIMARY KEY,
+	credential_id TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+)`
+
+// migrateV4ToV5 adds the encrypted-file hash map used to find an archive key
+// from the hash of the encrypted file.
+func migrateV4ToV5(db *sql.DB) (bool, error) {
+	if _, err := db.Exec(archiveHashesDDL); err != nil {
+		return false, err
+	}
 	if err := recordMigration(db, currentSchemaVersion); err != nil {
 		return false, err
 	}
-	_, err = db.Exec(fmt.Sprintf("PRAGMA user_version = %d", currentSchemaVersion))
+	_, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", currentSchemaVersion))
 	return false, err
 }
 
@@ -326,6 +360,9 @@ func createCurrentSchema(db *sql.DB) (bool, error) {
 	if _, err := db.Exec(usedApprovalsDDL); err != nil {
 		return false, err
 	}
+	if _, err := db.Exec(archiveHashesDDL); err != nil {
+		return false, err
+	}
 	if err := recordMigration(db, currentSchemaVersion); err != nil {
 		return false, err
 	}
@@ -397,6 +434,13 @@ func validateSchema(db *sql.DB) error {
 		return err
 	}
 	if !hasAll(columns, requiredColumns) {
+		return ErrIncompatibleSchema
+	}
+	hashCols, err := getColumns(db, "archive_hashes")
+	if err != nil {
+		return err
+	}
+	if !hashCols["file_hash"] || !hashCols["credential_id"] {
 		return ErrIncompatibleSchema
 	}
 	return nil
@@ -793,6 +837,9 @@ func (d *DB) Delete(ctx context.Context, id, approvalID string) error {
 		return ErrNotFound
 	}
 	if err := consumeApproval(ctx, tx, approvalID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM archive_hashes WHERE credential_id = ?`, id); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -447,15 +447,16 @@ vaultctl link --site https://m.facebook.com --to https://www.facebook.com
 
 ### SSH agent
 
-`ua-ssh-agent` serves the SSH agent protocol on a `0600` unix socket and never keeps a private key. Every signature request releases the key from the vault (one Pixel approval and fingerprint), signs once, and drops it. Ed25519, ECDSA (P-256/384/521) and RSA keys are supported.
+`ua-ssh-agent` serves the SSH agent protocol and never keeps a private key. Every signature request releases the key from the vault (one Pixel approval and fingerprint), signs once, and drops it. Ed25519, ECDSA (P-256/384/521) and RSA keys are supported.
+
+On Linux the default endpoint is `~/.ssh/ua-ssh-agent.sock`. On Windows it is the OpenSSH named pipe `\\.\pipe\openssh-ssh-agent`. `authctl setup` installs KDE autostart or a Windows Run entry, and writes `IdentityAgent` so `ssh` can use vault keys without a manual `SSH_AUTH_SOCK` export. Build `ua-ssh-agent` and `ua-file-action` into `~/.local/bin` (or `%USERPROFILE%\AppData\Local\universal-auth` on Windows) before relying on right-click or autostart.
 
 ```bash
 go build -o ~/.local/bin/ua-ssh-agent ./cmd/ua-ssh-agent
+go build -o ~/.local/bin/ua-file-action ./cmd/ua-file-action
 
 ua-ssh-agent                       # offer every ssh_key in the vault
 ua-ssh-agent --name ssh/github     # or only the named ones
-
-export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ua-ssh-agent.sock"
 ssh-add -l
 ```
 
