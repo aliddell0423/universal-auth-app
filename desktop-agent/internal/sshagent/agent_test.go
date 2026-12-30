@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -406,7 +407,11 @@ func TestPublicKeyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil {
+		t.Fatalf("cache file: %v / %v", err, info)
+	}
+	// Windows reports 0666 for a normal user file; Unix mode bits are not the ACL.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("cache file: %v / %v", err, info)
 	}
 	reloaded, err := LoadPublicKeyCache(path)
